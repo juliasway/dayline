@@ -14,14 +14,23 @@
     <title>Dayline</title>
     <script>
       try {
-        var textSize = localStorage.getItem("dayline.text");
-        document.documentElement.dataset.text = textSize || "large";
+        var version = localStorage.getItem("dayline.textVersion");
+        var raw = localStorage.getItem("dayline.text");
+        var textSize = "medium";
+        if (version === "2") {
+          if (raw === "small" || raw === "medium" || raw === "large") textSize = raw;
+        } else {
+          textSize = raw === "largest" ? "large" : "medium";
+          localStorage.setItem("dayline.text", textSize);
+          localStorage.setItem("dayline.textVersion", "2");
+        }
+        document.documentElement.dataset.text = textSize;
       } catch (e) {
-        document.documentElement.dataset.text = "large";
+        document.documentElement.dataset.text = "medium";
       }
     </script>
-    <script type="module" crossorigin src="./assets/index-1fF4W53E.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index--KvQq7P_.css">
+    <script type="module" crossorigin src="./assets/index-D2HUG2W-.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DcljsrUT.css">
   <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
   <body>
     <div id="root"></div>
