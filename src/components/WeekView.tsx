@@ -11,7 +11,6 @@ export function WeekView({
   zone,
   hoursFor,
   eventsFor,
-  example,
   onOpen,
 }: {
   days: string[];
@@ -20,7 +19,6 @@ export function WeekView({
   zone: string;
   hoursFor: (iso: string) => HourPoint[];
   eventsFor: (iso: string) => CalendarEvent[];
-  example: boolean;
   onOpen: (iso: string) => void;
 }) {
   return (
@@ -40,8 +38,7 @@ export function WeekView({
           const daytime = (hours.length ? hours : placeholderHours(iso)).filter(
             (hour) => hour.hour >= 6 && hour.hour <= 21,
           );
-          const planLabel =
-            events.length === 0 ? "Nothing scheduled" : example ? `${events.length} example plans` : `${events.length} plans`;
+          const planLabel = events.length === 0 ? "Nothing scheduled" : `${events.length} ${events.length === 1 ? "plan" : "plans"}`;
           return (
             <li key={iso}>
               <button

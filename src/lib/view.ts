@@ -7,11 +7,16 @@ export interface EventSpan {
   summary: string;
   location: string;
   timeLabel: string;
-  example: boolean;
   startIndex: number;
   endIndex: number;
   lane: number;
   laneCount: number;
+}
+
+/** Real calendar events only. A missing or unreadable calendar never invents plans. */
+export function scheduleEvents(connected: boolean, failed: boolean, events: CalendarEvent[]): CalendarEvent[] {
+  if (!connected || failed) return [];
+  return events;
 }
 
 export interface HourRow {
@@ -81,7 +86,6 @@ export function layoutSpans(
   events: CalendarEvent[],
   iso: string,
   zone: string,
-  example: boolean,
 ): EventSpan[] {
   const timed = events.filter((event) => !event.allDay);
   const items = timed
@@ -116,7 +120,6 @@ export function layoutSpans(
         summary: item.event.summary,
         location: item.event.location,
         timeLabel: formatTimeRange(item.event.start, item.event.end, zone, item.event.point),
-        example,
         startIndex: item.startIndex,
         endIndex: item.endIndex,
         lane: item.lane,
@@ -144,11 +147,10 @@ export function buildDay(options: {
   zone: string;
   hours: HourPoint[];
   events: CalendarEvent[];
-  example: boolean;
   showOvernight: boolean;
   now: Date;
 }): { rows: HourRow[]; allDay: CalendarEvent[]; overnightHidden: boolean; spans: EventSpan[] } {
-  const { iso, zone, events, example, showOvernight, now } = options;
+  const { iso, zone, events, showOvernight, now } = options;
   const timed = events.filter((event) => !event.allDay);
   const allDay = events.filter((event) => event.allDay);
   const eventHours = new Set<number>();
@@ -203,7 +205,7 @@ export function buildDay(options: {
       };
     });
 
-  return { rows, allDay, overnightHidden, spans: layoutSpans(rows, timed, iso, zone, example) };
+  return { rows, allDay, overnightHidden, spans: layoutSpans(rows, timed, iso, zone) };
 }
 
 export function hoursWithPlans(iso: string, zone: string, events: CalendarEvent[]): Set<number> {

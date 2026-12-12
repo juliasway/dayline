@@ -4,9 +4,9 @@ import { Chevron, RefreshIcon } from "./components/Icons";
 import { DayView } from "./components/DayView";
 import { WeekView } from "./components/WeekView";
 import { loadCalendar as fetchCalendarFeed } from "./lib/calendarFetch";
-import { demoEvents } from "./lib/demo";
 import { eventsBetween } from "./lib/ics";
 import { describeDay } from "./lib/story";
+import { scheduleEvents } from "./lib/view";
 import {
   clearCalendar,
   dismissInstallHint,
@@ -230,12 +230,11 @@ export function App() {
     }
   }, [calendar, weekStart, zone]);
 
-  const example = !calendar;
   const eventsFor = (iso: string): CalendarEvent[] => {
-    if (!calendar || parsed?.error) return calendar ? [] : demoEvents(iso, zone);
     const start = dayStart(iso, zone);
     const end = dayStart(addISODays(iso, 1), zone);
-    return parsed?.events.filter((event) => event.start < end && event.end > start) ?? [];
+    const real = parsed?.events.filter((event) => event.start < end && event.end > start) ?? [];
+    return scheduleEvents(Boolean(calendar), Boolean(parsed?.error), real);
   };
 
   const selectedHours = hoursOn(forecast, day);
@@ -432,27 +431,24 @@ export function App() {
           </p>
         ) : null}
 
-        {example ? (
-          <section className="example-banner">
-            <p className="kicker">Example schedule</p>
-            <p>These sample plans show how a day looks. They are not from your calendar.</p>
-            <button type="button" className="btn" onClick={() => setSheet("calendar")}>
-              Add my calendar
+        {!calendar ? (
+          <p className="connect-prompt">
+            <button type="button" className="text-button" onClick={() => setSheet("calendar")}>
+              Connect a calendar
             </button>
-          </section>
+          </p>
         ) : null}
 
         {parsed?.error ? (
-          <section className="example-banner">
-            <p>The saved calendar could not be read. Remove it and add the link again.</p>
-            <button type="button" className="btn" onClick={() => setSheet("calendar")}>
-              Calendar setup
+          <p className="connect-prompt">
+            <button type="button" className="text-button" onClick={() => setSheet("calendar")}>
+              The saved calendar could not be read. Open calendar setup.
             </button>
-          </section>
+          </p>
         ) : null}
 
         {view === "day" ? (
-          <DayView iso={day} zone={zone} hours={selectedHours} events={eventsFor(day)} example={example} now={now} />
+          <DayView iso={day} zone={zone} hours={selectedHours} events={eventsFor(day)} connected={Boolean(calendar)} now={now} />
         ) : (
           <WeekView
             days={weekDays}
@@ -461,7 +457,6 @@ export function App() {
             zone={zone}
             hoursFor={(iso) => hoursOn(forecast, iso)}
             eventsFor={eventsFor}
-            example={example}
             onOpen={(iso) => {
               setDay(iso);
               setView("day");
@@ -485,7 +480,7 @@ export function App() {
             <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
               Open-Meteo
             </a>
-            . {example ? "The plans on this screen are examples." : "Your calendar stays on this phone."}
+            .{calendar ? " Your calendar stays on this phone." : ""}
           </p>
           {showInstall ? (
             <div className="install">
@@ -503,7 +498,7 @@ export function App() {
             </div>
           ) : null}
           <button type="button" className="text-button" onClick={() => setSheet("calendar")}>
-            {calendar ? "Calendar settings" : "Add my calendar"}
+            {calendar ? "Calendar settings" : "Connect a calendar"}
           </button>
         </footer>
       </main>

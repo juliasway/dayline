@@ -8,18 +8,18 @@ export function DayView({
   zone,
   hours,
   events,
-  example,
+  connected,
   now,
 }: {
   iso: string;
   zone: string;
   hours: HourPoint[];
   events: CalendarEvent[];
-  example: boolean;
+  connected: boolean;
   now: Date;
 }) {
   const [showOvernight, setShowOvernight] = useState(false);
-  const built = buildDay({ iso, zone, hours, events, example, showOvernight, now });
+  const built = buildDay({ iso, zone, hours, events, showOvernight, now });
   const timedCount = events.filter((event) => !event.allDay).length;
   const timelineRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -63,7 +63,6 @@ export function DayView({
           <ul>
             {built.allDay.map((event) => (
               <li key={event.id}>
-                {example ? <span className="kicker">Example</span> : null}
                 <strong>{event.summary}</strong>
                 {event.location ? <span className="where">{event.location}</span> : null}
               </li>
@@ -72,7 +71,7 @@ export function DayView({
         </section>
       ) : null}
 
-      {!example && timedCount === 0 && built.allDay.length === 0 ? (
+      {connected && timedCount === 0 && built.allDay.length === 0 ? (
         <p className="empty-day">Nothing scheduled this day.</p>
       ) : null}
 
@@ -148,7 +147,6 @@ function SpanCard({
         left: `calc(${inset}px + ${span.lane} * ((100% - ${inset * 2}px - ${(lanes - 1) * gap}px) / ${lanes} + ${gap}px))`,
       }}
     >
-      {span.example ? <p className="kicker">Example</p> : null}
       <h2>{span.summary}</h2>
       <p className="when">{span.timeLabel}</p>
       {span.location ? (

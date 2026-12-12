@@ -8,8 +8,6 @@
   --ink-soft: #3d5148;
   --line: #e0d5c6;
   --rain: #0c4d78;
-  --example: #6d4a12;
-  --example-bg: #f8efd4;
   --danger: #8d2c2c;
   --header-h: 8rem;
   color-scheme: light;
@@ -222,21 +220,12 @@ h1 {
 .story-rain { margin-top: 0.35rem; font-weight: 800; color: var(--green-800); }
 .story.is-rainy .story-rain { color: var(--rain); }
 
-.example-banner {
-  margin: 0.45rem 0.7rem;
-  padding: 0.55rem 0.7rem;
-  background: var(--example-bg);
-  border: 1px solid #ead7a4;
-  border-radius: 12px;
+.connect-prompt {
+  margin: 0.15rem 0.7rem 0;
 }
-.example-banner p { margin: 0.2rem 0 0.7rem; }
-.kicker {
-  margin: 0;
-  color: var(--example);
-  font-size: 0.82rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.connect-prompt .text-button {
+  min-height: 2rem;
+  font-size: 0.92rem;
 }
 
 .btn {
@@ -402,7 +391,6 @@ h1 {
   font-size: 0.98rem;
   line-height: 1.2;
 }
-.span-event .kicker { font-size: 0.62rem; }
 .span-event .when,
 .span-event .where {
   margin: 0.08rem 0 0;
@@ -595,8 +583,7 @@ footer p { margin: 0.35rem 0; }
   .story { margin: 0.25rem 0.5rem; padding: 0.28rem 0.5rem; }
   .story span { display: inline; }
   .story span + span::before { content: " "; }
-  .example-banner { margin: 0.25rem 0.5rem; padding: 0.35rem 0.5rem; }
-  .example-banner p { margin: 0.05rem 0 0.3rem; }
+  .connect-prompt { margin: 0.1rem 0.5rem 0; }
   .band { min-height: 3.4rem; }
 }
 @media (min-width: 1100px) {

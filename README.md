@@ -34,7 +34,7 @@ Websites cannot read the Calendar app directly. Dayline asks once for a read-onl
 
 `webcal://` links are turned into `https://` automatically. If the calendar site does not allow a website to download it, Dayline fetches it through a public helper (cors.dev, then corsproxy.net). The helper sees the link. Choosing a `.ics` file instead keeps the file on the phone and does not send it anywhere.
 
-Until a calendar is connected, the schedule is a labeled example.
+Until a calendar is connected, the hours stay empty.
 
 ## Develop
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { describeDay } from "./story";
 import type { HourPoint } from "./types";
-import { buildDay } from "./view";
+import { buildDay, scheduleEvents } from "./view";
 import { zonedToUtc } from "./time";
 
 function hour(h: number, temperature: number, pop = 0, inches = 0): HourPoint {
@@ -49,6 +49,26 @@ describe("describeDay", () => {
   });
 });
 
+describe("scheduleEvents", () => {
+  const plan = {
+    id: "real",
+    summary: "Bridge",
+    location: "",
+    start: new Date("2026-12-12T19:00:00Z"),
+    end: new Date("2026-12-12T20:00:00Z"),
+    allDay: false,
+    point: false,
+  };
+
+  it("shows only a connected calendar and never fills in sample plans", () => {
+    expect(scheduleEvents(false, false, [plan])).toEqual([]);
+    expect(scheduleEvents(false, true, [plan])).toEqual([]);
+    expect(scheduleEvents(true, true, [plan])).toEqual([]);
+    expect(scheduleEvents(true, false, [plan])).toEqual([plan]);
+    expect(scheduleEvents(true, false, [])).toEqual([]);
+  });
+});
+
 describe("buildDay", () => {
   const zone = "America/New_York";
   const event = (
@@ -72,14 +92,12 @@ describe("buildDay", () => {
       zone,
       hours: [hour(9, 51), hour(10, 57), hour(11, 62)],
       events: [event("game", "Pickleball", [9, 0], [11, 0])],
-      example: true,
       showOvernight: false,
       now: zonedToUtc(2026, 12, 12, 10, 15, 0, zone),
     });
     expect(built.spans).toHaveLength(1);
     const span = built.spans[0];
     expect(span.summary).toBe("Pickleball");
-    expect(span.example).toBe(true);
     expect(span.lane).toBe(0);
     expect(span.laneCount).toBe(1);
     expect(span.startIndex).toBe(built.rows.findIndex((row) => row.hour === 9));
@@ -102,7 +120,6 @@ describe("buildDay", () => {
         event("lunch", "Lunch", [10, 0], [11, 0]),
         event("walk", "Morning walk", [7, 30], [8, 30]),
       ],
-      example: false,
       showOvernight: false,
       now: zonedToUtc(2026, 12, 12, 8, 0, 0, zone),
     });
@@ -140,7 +157,6 @@ describe("buildDay", () => {
         },
       ],
       events: [],
-      example: false,
       showOvernight: false,
       now: zonedToUtc(2026, 12, 12, 8, 0, 0, zone),
     });
