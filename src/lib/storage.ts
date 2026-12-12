@@ -1,0 +1,126 @@
+import type { Forecast, Place } from "./types";
+import { DEFAULT_PLACE } from "./types";
+import { isValidZone } from "./time";
+
+const placeKey = "dayline.place";
+const recentKey = "dayline.recent";
+const textKey = "dayline.text";
+const forecastKey = "dayline.forecast";
+const calendarKey = "dayline.calendar";
+const installKey = "dayline.installHint";
+
+export type TextSize = "large" | "larger" | "largest";
+
+export interface SavedCalendar {
+  url: string | null;
+  pasted: boolean;
+  ics: string;
+  name: string;
+  sourceLabel: string;
+  viaRelay: boolean;
+  fetchedAt: number;
+}
+
+function readJson<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* The phone may be out of space. The app still works for this visit. */
+  }
+}
+
+function asPlace(value: unknown): Place | null {
+  if (!value || typeof value !== "object") return null;
+  const place = value as Place;
+  if (typeof place.latitude !== "number" || typeof place.longitude !== "number") return null;
+  if (!place.name || !place.timezone || !isValidZone(place.timezone)) return null;
+  return {
+    id: place.id || `${place.latitude.toFixed(4)},${place.longitude.toFixed(4)}`,
+    name: place.name,
+    region: place.region || "",
+    country: place.country || "",
+    latitude: place.latitude,
+    longitude: place.longitude,
+    timezone: place.timezone,
+  };
+}
+
+export function loadPlace(): Place {
+  return asPlace(readJson(placeKey)) ?? DEFAULT_PLACE;
+}
+
+export function savePlace(place: Place): void {
+  writeJson(placeKey, place);
+  const recent = loadRecent().filter((item) => item.id !== place.id && item.id !== DEFAULT_PLACE.id);
+  writeJson(recentKey, [place, ...recent].slice(0, 4));
+}
+
+export function loadRecent(): Place[] {
+  const list = readJson<unknown[]>(recentKey);
+  if (!Array.isArray(list)) return [];
+  return list.map(asPlace).filter((item): item is Place => item != null);
+}
+
+export function loadTextSize(): TextSize {
+  const value = localStorage.getItem(textKey);
+  if (value === "larger" || value === "largest" || value === "large") return value;
+  return "large";
+}
+
+export function saveTextSize(size: TextSize): void {
+  try {
+    localStorage.setItem(textKey, size);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadForecast(placeId: string): Forecast | null {
+  const saved = readJson<Forecast>(forecastKey);
+  if (!saved || saved.placeId !== placeId || !Array.isArray(saved.hours)) return null;
+  return saved;
+}
+
+export function saveForecast(forecast: Forecast): void {
+  writeJson(forecastKey, forecast);
+}
+
+export function loadCalendar(): SavedCalendar | null {
+  const saved = readJson<SavedCalendar>(calendarKey);
+  if (!saved || typeof saved.ics !== "string" || !saved.ics.includes("BEGIN:VCALENDAR")) return null;
+  return saved;
+}
+
+export function saveCalendar(calendar: SavedCalendar): void {
+  writeJson(calendarKey, calendar);
+}
+
+export function clearCalendar(): void {
+  try {
+    localStorage.removeItem(calendarKey);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadInstallDismissed(): boolean {
+  return localStorage.getItem(installKey) === "1";
+}
+
+export function dismissInstallHint(): void {
+  try {
+    localStorage.setItem(installKey, "1");
+  } catch {
+    /* ignore */
+  }
+}
