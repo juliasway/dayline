@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#14382b" />
+    <meta name="description" content="Hour-by-hour temperature and rain beside your calendar." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Dayline" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" sizes="180x180" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <title>Dayline</title>
+    <script>
+      try {
+        var textSize = localStorage.getItem("dayline.text");
+        document.documentElement.dataset.text = textSize || "large";
+      } catch (e) {
+        document.documentElement.dataset.text = "large";
+      }
+    </script>
+    <script type="module" crossorigin src="./assets/index-1fF4W53E.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index--KvQq7P_.css">
+  <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <p style="font-family: system-ui, sans-serif; padding: 1.5rem; font-size: 1.25rem;">
+        Dayline needs JavaScript turned on to show the day and the forecast.
+      </p>
+    </noscript>
+  </body>
+</html>
