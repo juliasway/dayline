@@ -12,6 +12,7 @@ export function WeekView({
   hoursFor,
   eventsFor,
   onOpen,
+  onOpenEvent,
 }: {
   days: string[];
   selected: string;
@@ -20,6 +21,7 @@ export function WeekView({
   hoursFor: (iso: string) => HourPoint[];
   eventsFor: (iso: string) => CalendarEvent[];
   onOpen: (iso: string) => void;
+  onOpenEvent: (id: string) => void;
 }) {
   return (
     <div className="week">
@@ -41,9 +43,10 @@ export function WeekView({
           const planLabel = events.length === 0 ? "Nothing scheduled" : `${events.length} ${events.length === 1 ? "plan" : "plans"}`;
           return (
             <li key={iso}>
+              <div className={`week-card${iso === selected ? " is-selected" : ""}`}>
               <button
                 type="button"
-                className={`week-card${iso === selected ? " is-selected" : ""}`}
+                className="week-open"
                 onClick={() => onOpen(iso)}
                 aria-current={iso === selected ? "date" : undefined}
               >
@@ -77,6 +80,18 @@ export function WeekView({
                   })}
                 </span>
               </button>
+              {events.length > 0 ? (
+                <ul className="week-events">
+                  {events.map((event) => (
+                    <li key={event.id}>
+                      <button type="button" onClick={() => onOpenEvent(event.id)}>
+                        {event.summary}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              </div>
             </li>
           );
         })}

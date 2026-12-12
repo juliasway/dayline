@@ -1,24 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarSheet, PlaceSheet } from "./components/Sheets";
-import { Chevron, RefreshIcon } from "./components/Icons";
+import { Chevron, PlusIcon, RefreshIcon } from "./components/Icons";
 import { DayView } from "./components/DayView";
+import { AddEventSheet, EventDetailSheet, draftForHour, type EventDraft } from "./components/EventSheets";
 import { WeekView } from "./components/WeekView";
 import { loadCalendar as fetchCalendarFeed } from "./lib/calendarFetch";
 import { eventsBetween } from "./lib/ics";
 import { describeDay } from "./lib/story";
 import { scheduleEvents } from "./lib/view";
+import { handoffIcs, icsForStored, mergeEvents, newEventUid, storedToEvent, type StoredEvent } from "./lib/eventFile";
 import {
   clearCalendar,
   dismissInstallHint,
   loadCalendar as loadSavedCalendar,
   loadForecast,
+  forgetLocalEvent,
   loadInstallDismissed,
+  loadLocalEvents,
   loadPlaceChoice,
   loadRecent,
   loadTextSize,
   saveCalendar,
   saveCurrentPlace,
   saveForecast,
+  rememberLocalEvent,
   savePinnedPlace,
   saveTextSize,
   type SavedCalendar,
@@ -28,6 +33,7 @@ import {
   addISODays,
   dayStart,
   formatLongDate,
+  zonedToUtc,
   formatShortDate,
   formatUpdated,
   formatWeekdayShort,
@@ -65,6 +71,9 @@ export function App() {
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [sheet, setSheet] = useState<"place" | "calendar" | null>(null);
+  const [localEvents, setLocalEvents] = useState<StoredEvent[]>(loadLocalEvents);
+  const [addDraft, setAddDraft] = useState<EventDraft | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [installHidden, setInstallHidden] = useState(loadInstallDismissed);
   const [standalone, setStandalone] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -119,17 +128,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!sheet) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSheet(null);
-    };
+    if (!sheet && !addDraft && !selectedId) return;
     document.body.classList.add("sheet-open");
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.classList.remove("sheet-open");
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [sheet]);
+    return () => document.body.classList.remove("sheet-open");
+  }, [sheet, addDraft, selectedId]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -233,8 +235,14 @@ export function App() {
   const eventsFor = (iso: string): CalendarEvent[] => {
     const start = dayStart(iso, zone);
     const end = dayStart(addISODays(iso, 1), zone);
-    const real = parsed?.events.filter((event) => event.start < end && event.end > start) ?? [];
-    return scheduleEvents(Boolean(calendar), Boolean(parsed?.error), real);
+    const overlaps = (event: CalendarEvent) => event.start < end && event.end > start;
+    const synced = scheduleEvents(
+      Boolean(calendar),
+      Boolean(parsed?.error),
+      (parsed?.events ?? []).filter(overlaps),
+    );
+    const local = localEvents.map(storedToEvent).filter(overlaps);
+    return mergeEvents(synced, local);
   };
 
   const selectedHours = hoursOn(forecast, day);
@@ -270,6 +278,56 @@ export function App() {
   function shift(direction: -1 | 1) {
     setDay((current) => addISODays(current, (view === "week" ? 7 : 1) * direction));
   }
+
+  function openAdd(hour: number | null) {
+    setSelectedId(null);
+    setSheet(null);
+    setAddDraft(draftForHour(day, hour, now, zone));
+  }
+
+  function submitAdd(draft: EventDraft): string | null {
+    if (!draft.summary) return "Add a title.";
+    const [year, month, date] = draft.date.split("-").map(Number);
+    if (!year || !month || !date) return "Choose a date.";
+    let start: Date;
+    let end: Date;
+    if (draft.allDay) {
+      start = dayStart(draft.date, zone);
+      end = dayStart(addISODays(draft.date, 1), zone);
+    } else {
+      const [startHour, startMinute] = draft.startTime.split(":").map(Number);
+      const [endHour, endMinute] = draft.endTime.split(":").map(Number);
+      start = zonedToUtc(year, month, date, startHour || 0, startMinute || 0, 0, zone);
+      end = zonedToUtc(year, month, date, endHour || 0, endMinute || 0, 0, zone);
+      if (!(end.getTime() > start.getTime())) return "The end time needs to be after the start.";
+    }
+    const stored: StoredEvent = {
+      uid: newEventUid(),
+      summary: draft.summary,
+      location: draft.location.trim(),
+      notes: draft.notes.trim(),
+      allDay: draft.allDay,
+      start: start.toISOString(),
+      end: end.toISOString(),
+      timeZone: zone,
+    };
+    setLocalEvents(rememberLocalEvent(stored));
+    handoffIcs(icsForStored(stored), "dayline-event.ics");
+    setAddDraft(null);
+    return null;
+  }
+
+  function selectedEvent(): CalendarEvent | null {
+    if (!selectedId) return null;
+    for (const iso of weekDays) {
+      const found = eventsFor(iso).find((event) => event.id === selectedId);
+      if (found) return found;
+    }
+    const stored = localEvents.find((event) => event.uid === selectedId);
+    return stored ? storedToEvent(stored) : null;
+  }
+
+  const openEvent = selectedEvent();
 
   function choosePlace(next: Place) {
     savePinnedPlace(next);
@@ -363,6 +421,9 @@ export function App() {
             >
               {SIZE_LABEL[textSize]}
             </button>
+            <button type="button" className="tool icon-tool" aria-label="Add event" onClick={() => openAdd(null)}>
+              <PlusIcon />
+            </button>
             <button
               type="button"
               className="tool icon-tool"
@@ -448,7 +509,19 @@ export function App() {
         ) : null}
 
         {view === "day" ? (
-          <DayView iso={day} zone={zone} hours={selectedHours} events={eventsFor(day)} connected={Boolean(calendar)} now={now} />
+          <DayView
+            iso={day}
+            zone={zone}
+            hours={selectedHours}
+            events={eventsFor(day)}
+            connected={Boolean(calendar)}
+            now={now}
+            onAddHour={(hour) => openAdd(hour)}
+            onOpenEvent={(id) => {
+              setAddDraft(null);
+              setSelectedId(id);
+            }}
+          />
         ) : (
           <WeekView
             days={weekDays}
@@ -460,6 +533,10 @@ export function App() {
             onOpen={(iso) => {
               setDay(iso);
               setView("day");
+            }}
+            onOpenEvent={(id) => {
+              setAddDraft(null);
+              setSelectedId(id);
             }}
           />
         )}
@@ -503,6 +580,23 @@ export function App() {
         </footer>
       </main>
 
+      {addDraft ? <AddEventSheet draft={addDraft} onClose={() => setAddDraft(null)} onSubmit={submitAdd} /> : null}
+      {openEvent ? (
+        <EventDetailSheet
+          event={openEvent}
+          zone={zone}
+          onClose={() => setSelectedId(null)}
+          onDownload={() => {
+            const stored = localEvents.find((item) => item.uid === openEvent.uid);
+            if (stored) handoffIcs(icsForStored(stored), "dayline-event.ics");
+          }}
+          onRemove={() => {
+            if (!openEvent.uid) return;
+            setLocalEvents(forgetLocalEvent(openEvent.uid));
+            setSelectedId(null);
+          }}
+        />
+      ) : null}
       {sheet === "place" ? (
         <PlaceSheet
           current={place}

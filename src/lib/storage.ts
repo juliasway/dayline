@@ -2,6 +2,7 @@ import type { Forecast, Place } from "./types";
 import { DEFAULT_PLACE } from "./types";
 import { isValidZone } from "./time";
 import { readPlaceChoice, type PlaceMode } from "./location";
+import { addStoredEvent, deleteStoredEvent, type StoredEvent } from "./eventFile";
 
 const placeKey = "dayline.place";
 const placeModeKey = "dayline.placeMode";
@@ -10,6 +11,7 @@ const textKey = "dayline.text";
 const forecastKey = "dayline.forecast";
 const calendarKey = "dayline.calendar";
 const installKey = "dayline.installHint";
+const localEventsKey = "dayline.localEvents";
 
 export type TextSize = "small" | "medium" | "large";
 
@@ -155,6 +157,44 @@ export function clearCalendar(): void {
   } catch {
     /* ignore */
   }
+}
+
+function asStoredEvent(value: unknown): StoredEvent | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as StoredEvent;
+  if (!item.uid || !item.summary || !item.start || !item.end) return null;
+  return {
+    uid: item.uid,
+    summary: item.summary,
+    location: item.location || "",
+    notes: item.notes || "",
+    allDay: Boolean(item.allDay),
+    start: item.start,
+    end: item.end,
+    timeZone: item.timeZone || "America/New_York",
+  };
+}
+
+export function loadLocalEvents(): StoredEvent[] {
+  const saved = readJson<unknown[]>(localEventsKey);
+  if (!Array.isArray(saved)) return [];
+  return saved.map(asStoredEvent).filter((item): item is StoredEvent => item != null);
+}
+
+export function saveLocalEvents(events: StoredEvent[]): void {
+  writeJson(localEventsKey, events);
+}
+
+export function rememberLocalEvent(event: StoredEvent): StoredEvent[] {
+  const next = addStoredEvent(loadLocalEvents(), event);
+  saveLocalEvents(next);
+  return next;
+}
+
+export function forgetLocalEvent(uid: string): StoredEvent[] {
+  const next = deleteStoredEvent(loadLocalEvents(), uid);
+  saveLocalEvents(next);
+  return next;
 }
 
 export function loadInstallDismissed(): boolean {

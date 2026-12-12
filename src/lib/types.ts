@@ -26,12 +26,15 @@ export interface Forecast {
 
 export interface CalendarEvent {
   id: string;
+  uid?: string;
   summary: string;
   location: string;
+  notes?: string;
   start: Date;
   end: Date;
   allDay: boolean;
   point: boolean;
+  source?: "local" | "synced";
 }
 
 export const DEFAULT_PLACE: Place = {

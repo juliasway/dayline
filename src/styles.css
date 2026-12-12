@@ -29,7 +29,7 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
 }
-button, input { font: inherit; }
+button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 a { color: var(--rain); }
 :focus-visible {
@@ -313,6 +313,13 @@ h1 {
 .band.is-storm .weather { box-shadow: inset 4px 0 0 #e0b030; }
 .schedule-space, .weather { position: relative; z-index: 1; }
 .schedule-space { min-width: 0; }
+button.band {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 .weather {
   min-width: 0;
   padding: 0.35rem 0.4rem 0.4rem 0.45rem;
@@ -429,6 +436,33 @@ h1 {
   gap: 0.35rem;
 }
 .week-card.is-selected { box-shadow: inset 0 0 0 2px var(--green-900); }
+.week-open {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+.week-events { list-style: none; margin: 0.2rem 0 0; padding: 0; }
+.week-events button {
+  width: 100%;
+  min-height: 2.4rem;
+  text-align: left;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  padding: 0.4rem 0 0.1rem;
+  cursor: pointer;
+}
 .week-card-head, .week-name { display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap; }
 .week-card-head { justify-content: space-between; }
 .week-card strong { font-size: 1.15rem; }
@@ -515,15 +549,29 @@ footer p { margin: 0.35rem 0; }
 .sheet-lead, .privacy, .relay-note, .sheet-status, .form-error { line-height: 1.35; }
 .form-error { color: var(--danger); font-weight: 800; }
 .field { display: grid; gap: 0.35rem; margin: 0.8rem 0; font-weight: 800; }
-.field input {
+.field input, .field textarea {
   width: 100%;
-  min-height: 52px;
+  min-height: 48px;
   border: 2px solid var(--line);
   border-radius: 12px;
   background: var(--cream-2);
   padding: 0.65rem 0.75rem;
-  font-size: 1.05rem;
+  font-size: 1rem;
 }
+.field textarea { min-height: 5.5rem; resize: vertical; }
+.time-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.6rem;
+  font-weight: 700;
+  margin: 0.2rem 0 0.4rem;
+}
+.check input { width: 1.2rem; height: 1.2rem; }
+.detail-line { margin: 0.35rem 0; font-size: 1.05rem; }
+.detail-notes { margin: 0.4rem 0 0.8rem; white-space: pre-wrap; }
+a.btn { display: grid; place-items: center; text-decoration: none; margin-top: 0.8rem; }
 .howto { margin: 0.7rem 0; }
 .howto summary {
   font-weight: 800;

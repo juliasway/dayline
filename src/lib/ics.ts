@@ -39,6 +39,7 @@ interface RawEvent {
   uid: string;
   summary: string;
   location: string;
+  description: string;
   allDay: boolean;
   point: boolean;
   start: Civil;
@@ -215,6 +216,7 @@ function parseVevent(lines: string[]): RawEvent | null {
 
   const summary = unescapeText(first("SUMMARY")?.value ?? "") || "(No title)";
   const location = unescapeText(first("LOCATION")?.value ?? "").replace(/\s+/g, " ");
+  const description = unescapeText(first("DESCRIPTION")?.value ?? "").trim();
   const status = (first("STATUS")?.value ?? "").trim().toUpperCase();
   const uid = (first("UID")?.value ?? `${summary}-${startProp.value}`).trim();
   const allDay = startParsed.dateOnly || startProp.params.VALUE?.toUpperCase() === "DATE";
@@ -273,6 +275,7 @@ function parseVevent(lines: string[]): RawEvent | null {
     uid,
     summary,
     location,
+    description,
     allDay,
     point,
     start: startParsed.civil,
@@ -539,12 +542,15 @@ function materialize(
   const end = event.point ? new Date(start.getTime() + 60_000) : civilToUtc(endCivil, useZone);
   return {
     id: `${event.uid}@${start.toISOString()}`,
+    uid: event.uid,
     summary: event.summary,
     location: event.location,
+    notes: event.description,
     start,
     end,
     allDay: event.allDay,
     point: event.point,
+    source: "synced",
   };
 }
 

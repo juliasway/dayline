@@ -10,6 +10,8 @@ export function DayView({
   events,
   connected,
   now,
+  onAddHour,
+  onOpenEvent,
 }: {
   iso: string;
   zone: string;
@@ -17,12 +19,14 @@ export function DayView({
   events: CalendarEvent[];
   connected: boolean;
   now: Date;
+  onAddHour: (hour: number) => void;
+  onOpenEvent: (id: string) => void;
 }) {
   const [showOvernight, setShowOvernight] = useState(false);
   const built = buildDay({ iso, zone, hours, events, showOvernight, now });
   const timedCount = events.filter((event) => !event.allDay).length;
   const timelineRef = useRef<HTMLDivElement>(null);
-  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const rowRefs = useRef<(HTMLElement | null)[]>([]);
   const [metrics, setMetrics] = useState<{ top: number; height: number }[]>([]);
 
   const layoutKey = `${iso}|${showOvernight}|${built.rows.map((row) => row.hour).join(",")}|${built.spans.map((span) => span.key).join(",")}`;
@@ -78,16 +82,24 @@ export function DayView({
       <div className="timeline" ref={timelineRef}>
         {built.rows.map((row, index) => {
           const here = built.spans.filter((span) => index >= span.startIndex && index < span.endIndex);
+          const empty = here.length === 0;
+          const Tag = empty ? "button" : "div";
           return (
-            <div
+            <Tag
               key={row.hour}
               id={row.isNow ? "now-hour" : undefined}
-              ref={(el) => {
+              ref={(el: HTMLElement | null) => {
                 rowRefs.current[index] = el;
               }}
+              {...(empty ? { type: "button" as const } : {})}
               className={`band rain-${row.rainTier}${row.storm ? " is-storm" : ""}${row.isNow ? " is-now" : ""}`}
               style={{ background: row.band }}
-              aria-label={`${row.timeLabel}, ${row.temperatureLabel === "—" ? "no temperature yet" : `${row.temperatureLabel.replace("°", "")} degrees`}, ${row.storm ? "thunderstorm, " : ""}${row.condition}, ${row.rainLine}${here.length ? `. ${here.map((span) => span.summary).join(", ")}` : ""}`}
+              aria-label={
+                empty
+                  ? `Add an event at ${row.timeLabel}. ${row.temperatureLabel === "—" ? "No temperature yet" : `${row.temperatureLabel.replace("°", "")} degrees`}, ${row.rainLine}`
+                  : `${row.timeLabel}, ${row.temperatureLabel === "—" ? "no temperature yet" : `${row.temperatureLabel.replace("°", "")} degrees`}, ${row.storm ? "thunderstorm, " : ""}${row.condition}, ${row.rainLine}. ${here.map((span) => span.summary).join(", ")}`
+              }
+              onClick={empty ? () => onAddHour(row.hour) : undefined}
             >
               <div className="schedule-space" />
               <div className="weather">
@@ -107,12 +119,12 @@ export function DayView({
                   {row.rainDetail ? <span className="wx-detail">{row.rainDetail}</span> : null}
                 </p>
               </div>
-            </div>
+            </Tag>
           );
         })}
         <div className="event-layer">
           {built.spans.map((span) => (
-            <SpanCard key={span.key} span={span} metrics={metrics} />
+            <SpanCard key={span.key} span={span} metrics={metrics} onOpen={() => onOpenEvent(span.key)} />
           ))}
         </div>
       </div>
@@ -127,9 +139,11 @@ export function DayView({
 function SpanCard({
   span,
   metrics,
+  onOpen,
 }: {
   span: EventSpan;
   metrics: { top: number; height: number }[];
+  onOpen: () => void;
 }) {
   const start = metrics[span.startIndex];
   const end = metrics[span.endIndex - 1];
@@ -140,6 +154,16 @@ function SpanCard({
   return (
     <article
       className="span-event"
+      role="button"
+      tabIndex={0}
+      aria-label={`Open ${span.summary}`}
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
       style={{
         top: start.top + 4,
         height: Math.max(36, end.top + end.height - start.top - 8),
@@ -155,6 +179,7 @@ function SpanCard({
           href={`https://maps.apple.com/?q=${encodeURIComponent(span.location)}`}
           target="_blank"
           rel="noreferrer"
+          onClick={(event) => event.stopPropagation()}
         >
           {span.location}
         </a>
