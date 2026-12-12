@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { CalendarEvent, HourPoint } from "../lib/types";
-import { buildDay } from "../lib/view";
+import { buildDay, type EventSpan } from "../lib/view";
 import { WeatherGlyph } from "./Icons";
 
 export function DayView({
@@ -21,6 +21,39 @@ export function DayView({
   const [showOvernight, setShowOvernight] = useState(false);
   const built = buildDay({ iso, zone, hours, events, example, showOvernight, now });
   const timedCount = events.filter((event) => !event.allDay).length;
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [metrics, setMetrics] = useState<{ top: number; height: number }[]>([]);
+
+  const layoutKey = `${iso}|${showOvernight}|${built.rows.map((row) => row.hour).join(",")}|${built.spans.map((span) => span.key).join(",")}`;
+  useLayoutEffect(() => {
+    const root = timelineRef.current;
+    if (!root) return;
+    const measure = () => {
+      const base = root.getBoundingClientRect().top;
+      const next = rowRefs.current.map((el) => {
+        if (!el) return { top: 0, height: 0 };
+        const rect = el.getBoundingClientRect();
+        return { top: Math.round(rect.top - base), height: Math.round(rect.height) };
+      });
+      setMetrics((prev) => {
+        if (
+          prev.length === next.length &&
+          prev.every((item, index) => item.top === next[index]?.top && item.height === next[index]?.height)
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    for (const el of rowRefs.current) if (el) observer.observe(el);
+    return () => observer.disconnect();
+  }, [layoutKey]);
+
+  rowRefs.current = [];
 
   return (
     <div className="day">
@@ -43,66 +76,91 @@ export function DayView({
         <p className="empty-day">Nothing scheduled this day.</p>
       ) : null}
 
-      <div className="hours">
-        {built.rows.map((row) => (
-          <article
-            key={row.hour}
-            id={row.isNow ? "now-hour" : undefined}
-            className={`hour${row.rainy ? " is-rainy" : ""}${row.isNow ? " is-now" : ""}`}
-            style={{ ["--temp-color" as string]: row.tempColor }}
-            aria-label={`${row.timeLabel}, ${row.temperatureLabel === "—" ? "no temperature yet" : `${row.temperatureLabel.replace("°", "")} degrees`}, ${row.condition}, ${row.rainLine}. ${[...row.starting, ...row.continuing].map((event) => event.summary).join(", ")}`}
-          >
-            <div className="rail">
-              <div className="rail-top">
-                <p className="hour-label">
+      <div className="timeline" ref={timelineRef}>
+        {built.rows.map((row, index) => {
+          const here = built.spans.filter((span) => index >= span.startIndex && index < span.endIndex);
+          return (
+            <div
+              key={row.hour}
+              id={row.isNow ? "now-hour" : undefined}
+              ref={(el) => {
+                rowRefs.current[index] = el;
+              }}
+              className={`band${row.rainy ? " is-rainy" : ""}${row.isNow ? " is-now" : ""}`}
+              style={{ background: row.band }}
+              aria-label={`${row.timeLabel}, ${row.temperatureLabel === "—" ? "no temperature yet" : `${row.temperatureLabel.replace("°", "")} degrees`}, ${row.condition}, ${row.rainLine}${here.length ? `. ${here.map((span) => span.summary).join(", ")}` : ""}`}
+            >
+              <div className="schedule-space" />
+              <div className="weather">
+                <p className="wx-time">
                   {row.timeLabel}
                   {row.isNow ? <span className="now-pill">Now</span> : null}
                 </p>
-                <p className="temp">{row.temperatureLabel}</p>
-              </div>
-              {row.condition ? (
-                <p className="condition">
-                  <WeatherGlyph kind={row.kind} />
-                  <span>{row.condition}</span>
+                <p className="wx-temp">
+                  <span>{row.temperatureLabel}</span>
+                  <WeatherGlyph kind={row.kind} size={16} />
                 </p>
-              ) : null}
-              <div className="rain-track" aria-hidden="true">
-                <span className="rain-fill" style={{ width: `${row.meter}%` }} />
-              </div>
-              <p className="rain-line">{row.rainLine}</p>
-            </div>
-            <div className="slot">
-              {row.starting.map((event) => (
-                <div className="event" key={event.key}>
-                  {event.example ? <p className="kicker">Example</p> : null}
-                  <h2>{event.summary}</h2>
-                  <p className="when">{event.timeLabel}</p>
-                  {event.location ? (
-                    <a
-                      className="where"
-                      href={`https://maps.apple.com/?q=${encodeURIComponent(event.location)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {event.location}
-                    </a>
-                  ) : null}
+                <div className="rain-track" aria-hidden="true">
+                  <span className="rain-fill" style={{ width: `${row.meter}%` }} />
                 </div>
-              ))}
-              {row.continuing.map((event) => (
-                <p className="continues" key={`${event.key}-cont`}>
-                  {event.summary} continues
-                  <span>{event.timeLabel}</span>
+                <p className="wx-rain">
+                  <span className="wx-chance">{row.rainChance}</span>
+                  {row.rainDetail ? <span className="wx-detail">{row.rainDetail}</span> : null}
                 </p>
-              ))}
+              </div>
             </div>
-          </article>
-        ))}
+          );
+        })}
+        <div className="event-layer">
+          {built.spans.map((span) => (
+            <SpanCard key={span.key} span={span} metrics={metrics} />
+          ))}
+        </div>
       </div>
 
       <button type="button" className="text-button" onClick={() => setShowOvernight((value) => !value)}>
         {showOvernight ? "Hide overnight hours" : "Show early morning and late night"}
       </button>
     </div>
+  );
+}
+
+function SpanCard({
+  span,
+  metrics,
+}: {
+  span: EventSpan;
+  metrics: { top: number; height: number }[];
+}) {
+  const start = metrics[span.startIndex];
+  const end = metrics[span.endIndex - 1];
+  if (!start || !end || end.height === 0) return null;
+  const lanes = span.laneCount;
+  const gap = 4;
+  const inset = 5;
+  return (
+    <article
+      className="span-event"
+      style={{
+        top: start.top + 4,
+        height: Math.max(36, end.top + end.height - start.top - 8),
+        width: `calc((100% - ${inset * 2}px - ${(lanes - 1) * gap}px) / ${lanes})`,
+        left: `calc(${inset}px + ${span.lane} * ((100% - ${inset * 2}px - ${(lanes - 1) * gap}px) / ${lanes} + ${gap}px))`,
+      }}
+    >
+      {span.example ? <p className="kicker">Example</p> : null}
+      <h2>{span.summary}</h2>
+      <p className="when">{span.timeLabel}</p>
+      {span.location ? (
+        <a
+          className="where"
+          href={`https://maps.apple.com/?q=${encodeURIComponent(span.location)}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {span.location}
+        </a>
+      ) : null}
+    </article>
   );
 }

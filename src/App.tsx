@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarSheet, PlaceSheet } from "./components/Sheets";
 import { Chevron, RefreshIcon } from "./components/Icons";
 import { DayView } from "./components/DayView";
@@ -27,6 +27,7 @@ import {
   addISODays,
   dayStart,
   formatLongDate,
+  formatShortDate,
   formatUpdated,
   formatWeekdayShort,
   formatWeekTitle,
@@ -37,7 +38,8 @@ import type { CalendarEvent, Place } from "./lib/types";
 import { placeLabel } from "./lib/types";
 import { dayHigh, dayIsRainy, fetchForecast, hoursOn } from "./lib/weather";
 
-const SIZES: TextSize[] = ["large", "larger", "largest"];
+const SIZES: TextSize[] = ["small", "medium", "large"];
+const SIZE_LABEL: Record<TextSize, string> = { small: "Small", medium: "Medium", large: "Large" };
 
 function readName(ics: string, zone: string): string {
   const today = todayISO(zone);
@@ -61,6 +63,7 @@ export function App() {
   const [installHidden, setInstallHidden] = useState(loadInstallDismissed);
   const [standalone, setStandalone] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const didOpenScroll = useRef(false);
 
   const zone = place.timezone;
   const today = todayISO(zone);
@@ -202,6 +205,27 @@ export function App() {
   };
 
   const selectedHours = hoursOn(forecast, day);
+
+  useEffect(() => {
+    const header = document.querySelector(".top");
+    if (!header) return;
+    const apply = () => {
+      document.documentElement.style.setProperty("--header-h", `${header.getBoundingClientRect().height}px`);
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [view, textSize, day]);
+
+  useEffect(() => {
+    if (didOpenScroll.current || view !== "day" || day !== today) return;
+    const el = document.getElementById("now-hour");
+    if (!el) return;
+    didOpenScroll.current = true;
+    el.scrollIntoView({ block: "start" });
+  }, [view, day, today, selectedHours.length]);
+
   const story = selectedHours.length
     ? describeDay(selectedHours)
     : {
@@ -268,25 +292,34 @@ export function App() {
     setSheet(null);
   }
 
-  const heading = view === "day" ? formatLongDate(day) : formatWeekTitle(weekStart);
+  const heading = view === "day" ? formatShortDate(day) : formatWeekTitle(weekStart);
   const showInstall = !standalone && !installHidden;
 
   return (
     <div className="app">
-      <header className="sticky">
-        <div className="brand-row">
+      <header className="top">
+        <div className="top-row">
           <p className="brand">Dayline</p>
+          <button
+            type="button"
+            className="place"
+            title={placeLabel(place)}
+            aria-label={`Change location, ${placeLabel(place)}`}
+            onClick={() => setSheet("place")}
+          >
+            {place.name}
+          </button>
           <div className="tools">
             <button type="button" className="tool" onClick={() => (day === today ? scrollToNow() : setDay(today))}>
               {day === today ? "Now" : "Today"}
             </button>
             <button
               type="button"
-              className="tool"
-              aria-label={`Text size ${textSize}. Activate for the next size.`}
+              className="tool text-tool"
+              aria-label={`Text size ${SIZE_LABEL[textSize]}. Activate for the next size.`}
               onClick={() => setTextSize((current) => SIZES[(SIZES.indexOf(current) + 1) % SIZES.length])}
             >
-              {textSize === "large" ? "Large" : textSize === "larger" ? "Larger" : "Largest"}
+              {SIZE_LABEL[textSize]}
             </button>
             <button
               type="button"
@@ -298,37 +331,24 @@ export function App() {
             </button>
           </div>
         </div>
-        <button type="button" className="place" onClick={() => setSheet("place")}>
-          <span>{placeLabel(place)}</span>
-        </button>
         <div className="date-row">
-          <button type="button" className="tool icon-tool" aria-label={view === "week" ? "Previous week" : "Previous day"} onClick={() => shift(-1)}>
+          <button type="button" className="tool icon-tool nav-prev" aria-label={view === "week" ? "Previous week" : "Previous day"} onClick={() => shift(-1)}>
             <Chevron dir="left" />
           </button>
           <h1>
             {view === "day" && day === today ? <span className="today-word">Today</span> : null}
-            {view === "day" ? (
-              <>
-                <span className="dow">{heading.split(", ")[0]}</span>
-                <span className="dom">{heading.split(", ").slice(1).join(", ")}</span>
-              </>
-            ) : (
-              <span className="dom">{heading}</span>
-            )}
+            <span>{heading}</span>
           </h1>
-          <button type="button" className="tool icon-tool" aria-label={view === "week" ? "Next week" : "Next day"} onClick={() => shift(1)}>
+          <div className="segment" role="group" aria-label="Choose a view">
+            <button type="button" aria-pressed={view === "day"} onClick={() => setView("day")}>
+              Day
+            </button>
+            <button type="button" aria-pressed={view === "week"} onClick={() => setView("week")}>
+              Week
+            </button>
+          </div>
+          <button type="button" className="tool icon-tool nav-next" aria-label={view === "week" ? "Next week" : "Next day"} onClick={() => shift(1)}>
             <Chevron dir="right" />
-          </button>
-        </div>
-      </header>
-
-      <div className="subhead">
-        <div className="segment" role="group" aria-label="Choose a view">
-          <button type="button" aria-pressed={view === "day"} onClick={() => setView("day")}>
-            Day
-          </button>
-          <button type="button" aria-pressed={view === "week"} onClick={() => setView("week")}>
-            Week
           </button>
         </div>
         <nav className="weekstrip" aria-label="Days this week">
@@ -359,7 +379,7 @@ export function App() {
             );
           })}
         </nav>
-      </div>
+      </header>
 
       <main>
         {view === "day" ? (
@@ -473,5 +493,5 @@ export function App() {
 }
 
 function scrollToNow() {
-  document.getElementById("now-hour")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  document.getElementById("now-hour")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }

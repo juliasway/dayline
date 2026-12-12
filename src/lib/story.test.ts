@@ -50,37 +50,69 @@ describe("describeDay", () => {
 });
 
 describe("buildDay", () => {
-  it("keeps a long event beside each hour it covers", () => {
-    const zone = "America/New_York";
+  const zone = "America/New_York";
+  const event = (
+    id: string,
+    summary: string,
+    start: [number, number],
+    end: [number, number],
+  ) => ({
+    id,
+    summary,
+    location: "Spanish Springs",
+    start: zonedToUtc(2026, 12, 12, start[0], start[1], 0, zone),
+    end: zonedToUtc(2026, 12, 12, end[0], end[1], 0, zone),
+    allDay: false,
+    point: false,
+  });
+
+  it("draws one block across every hour a plan covers", () => {
     const built = buildDay({
       iso: "2026-12-12",
       zone,
-      hours: [hour(9, 70), hour(10, 72), hour(11, 74)],
-      events: [
-        {
-          id: "game",
-          summary: "Pickleball",
-          location: "Spanish Springs",
-          start: zonedToUtc(2026, 12, 12, 9, 0, 0, zone),
-          end: zonedToUtc(2026, 12, 12, 11, 0, 0, zone),
-          allDay: false,
-          point: false,
-        },
-      ],
+      hours: [hour(9, 51), hour(10, 57), hour(11, 62)],
+      events: [event("game", "Pickleball", [9, 0], [11, 0])],
       example: true,
       showOvernight: false,
       now: zonedToUtc(2026, 12, 12, 10, 15, 0, zone),
     });
-    const at9 = built.rows.find((row) => row.hour === 9)!;
-    const at10 = built.rows.find((row) => row.hour === 10)!;
-    const at11 = built.rows.find((row) => row.hour === 11)!;
-    expect(at9.starting.map((event) => event.summary)).toEqual(["Pickleball"]);
-    expect(at9.starting[0].timeLabel.replace("\u00a0", " ")).toBe("9:00–11:00 AM");
-    expect(at9.starting[0].example).toBe(true);
-    expect(at10.continuing[0].timeLabel.replace("\u00a0", " ")).toContain("11:00 AM");
-    expect(at11.starting).toHaveLength(0);
-    expect(at11.continuing).toHaveLength(0);
-    expect(at10.isNow).toBe(true);
-    expect(at9.rainLine).toContain("%");
+    expect(built.spans).toHaveLength(1);
+    const span = built.spans[0];
+    expect(span.summary).toBe("Pickleball");
+    expect(span.example).toBe(true);
+    expect(span.lane).toBe(0);
+    expect(span.laneCount).toBe(1);
+    expect(span.startIndex).toBe(built.rows.findIndex((row) => row.hour === 9));
+    expect(span.endIndex).toBe(built.rows.findIndex((row) => row.hour === 11));
+    expect(span.timeLabel.replace("\u00a0", " ")).toBe("9:00–11:00 AM");
+    expect(built.rows.find((row) => row.hour === 10)?.isNow).toBe(true);
+    expect(built.rows.find((row) => row.hour === 9)?.band).toBe("#d4ebf8");
+    expect(built.rows.find((row) => row.hour === 10)?.band).toBe("#f8e7a4");
+    expect(built.rows.find((row) => row.hour === 9)?.rainLine).toContain("%");
+  });
+
+  it("puts overlapping plans in side-by-side lanes", () => {
+    const built = buildDay({
+      iso: "2026-12-12",
+      zone,
+      hours: [],
+      events: [
+        event("game", "Pickleball", [9, 0], [11, 0]),
+        event("lunch", "Lunch", [10, 0], [11, 0]),
+        event("walk", "Morning walk", [7, 30], [8, 30]),
+      ],
+      example: false,
+      showOvernight: false,
+      now: zonedToUtc(2026, 12, 12, 8, 0, 0, zone),
+    });
+    const walk = built.spans.find((span) => span.summary === "Morning walk");
+    const game = built.spans.find((span) => span.summary === "Pickleball");
+    const lunch = built.spans.find((span) => span.summary === "Lunch");
+    expect(walk?.laneCount).toBe(1);
+    expect(game?.lane).toBe(0);
+    expect(lunch?.lane).toBe(1);
+    expect(game?.laneCount).toBe(2);
+    expect(lunch?.laneCount).toBe(2);
+    expect(game?.endIndex).toBe(lunch?.endIndex);
   });
 });

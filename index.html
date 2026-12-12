@@ -14,10 +14,19 @@
     <title>Dayline</title>
     <script>
       try {
-        var textSize = localStorage.getItem("dayline.text");
-        document.documentElement.dataset.text = textSize || "large";
+        var version = localStorage.getItem("dayline.textVersion");
+        var raw = localStorage.getItem("dayline.text");
+        var textSize = "medium";
+        if (version === "2") {
+          if (raw === "small" || raw === "medium" || raw === "large") textSize = raw;
+        } else {
+          textSize = raw === "largest" ? "large" : "medium";
+          localStorage.setItem("dayline.text", textSize);
+          localStorage.setItem("dayline.textVersion", "2");
+        }
+        document.documentElement.dataset.text = textSize;
       } catch (e) {
-        document.documentElement.dataset.text = "large";
+        document.documentElement.dataset.text = "medium";
       }
     </script>
   </head>

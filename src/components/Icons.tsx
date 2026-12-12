@@ -1,6 +1,12 @@
-export function WeatherGlyph({ kind }: { kind: "sun" | "cloud" | "rain" | "storm" | "fog" | "snow" | "none" }) {
+export function WeatherGlyph({
+  kind,
+  size = 22,
+}: {
+  kind: "sun" | "cloud" | "rain" | "storm" | "fog" | "snow" | "none";
+  size?: number;
+}) {
   if (kind === "none") return null;
-  const common = { width: 22, height: 22, viewBox: "0 0 24 24", "aria-hidden": true as const };
+  const common = { width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": true as const };
   if (kind === "sun") {
     return (
       <svg {...common}>

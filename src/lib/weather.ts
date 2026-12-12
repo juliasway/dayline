@@ -10,6 +10,16 @@ export function tempColor(fahrenheit: number): string {
   return "#b6402a";
 }
 
+/** Soft hour-band color. Boundaries follow the rounded degree she sees. */
+export function tempBand(fahrenheit: number | null): string {
+  if (fahrenheit == null || Number.isNaN(fahrenheit)) return "#f3eee4";
+  const degrees = Math.round(fahrenheit);
+  if (degrees < 55) return "#d4ebf8";
+  if (degrees < 65) return "#f8e7a4";
+  if (degrees < 85) return "#f6c98a";
+  return "#f4b0a8";
+}
+
 export function conditionLabel(code: number | null): string {
   if (code == null) return "";
   if (code === 0) return "Clear";

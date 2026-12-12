@@ -9,7 +9,18 @@ const forecastKey = "dayline.forecast";
 const calendarKey = "dayline.calendar";
 const installKey = "dayline.installHint";
 
-export type TextSize = "large" | "larger" | "largest";
+export type TextSize = "small" | "medium" | "large";
+
+const textVersionKey = "dayline.textVersion";
+
+export function resolveTextSize(raw: string | null, version: string | null): TextSize {
+  if (version === "2") {
+    if (raw === "small" || raw === "medium" || raw === "large") return raw;
+    return "medium";
+  }
+  if (raw === "largest") return "large";
+  return "medium";
+}
 
 export interface SavedCalendar {
   url: string | null;
@@ -72,9 +83,17 @@ export function loadRecent(): Place[] {
 }
 
 export function loadTextSize(): TextSize {
-  const value = localStorage.getItem(textKey);
-  if (value === "larger" || value === "largest" || value === "large") return value;
-  return "large";
+  try {
+    const version = localStorage.getItem(textVersionKey);
+    const size = resolveTextSize(localStorage.getItem(textKey), version);
+    if (version !== "2") {
+      localStorage.setItem(textKey, size);
+      localStorage.setItem(textVersionKey, "2");
+    }
+    return size;
+  } catch {
+    return "medium";
+  }
 }
 
 export function saveTextSize(size: TextSize): void {

@@ -1,29 +1,32 @@
 import type { CalendarEvent, HourPoint } from "./types";
-import { addISODays, clockLabel, dayStart, formatTime, formatTimeRange, parseISODate, zonedToUtc } from "./time";
-import { conditionKind, conditionLabel, tempColor } from "./weather";
+import { addISODays, clockLabel, dayStart, formatTimeRange, parseISODate, zonedToUtc } from "./time";
+import { conditionKind, conditionLabel, tempBand } from "./weather";
 
-export interface PlacedEvent {
+export interface EventSpan {
   key: string;
   summary: string;
   location: string;
   timeLabel: string;
-  continues: boolean;
   example: boolean;
+  startIndex: number;
+  endIndex: number;
+  lane: number;
+  laneCount: number;
 }
 
 export interface HourRow {
   hour: number;
   timeLabel: string;
   temperatureLabel: string;
-  tempColor: string;
+  band: string;
   condition: string;
   kind: ReturnType<typeof conditionKind>;
   rainLine: string;
+  rainChance: string;
+  rainDetail: string;
   meter: number;
   rainy: boolean;
   isNow: boolean;
-  starting: PlacedEvent[];
-  continuing: PlacedEvent[];
 }
 
 function blankHour(iso: string, hour: number): HourPoint {
@@ -50,17 +53,88 @@ function overlaps(event: CalendarEvent, start: Date, end: Date): boolean {
   return event.start < end && event.end > start;
 }
 
-export function rainLine(pop: number | null, inches: number | null): { text: string; meter: number; rainy: boolean } {
-  if (pop == null && inches == null) return { text: "No forecast", meter: 0, rainy: false };
+export function rainLine(pop: number | null, inches: number | null): {
+  text: string;
+  chance: string;
+  detail: string;
+  meter: number;
+  rainy: boolean;
+} {
+  if (pop == null && inches == null) {
+    return { text: "No forecast", chance: "—", detail: "", meter: 0, rainy: false };
+  }
   const chance = Math.round(pop ?? 0);
   const amount = inches ?? 0;
   const rainy = chance >= 40 || amount >= 0.01;
-  let text = `${chance}% chance`;
-  if (amount >= 0.01) text += ` · ${amount.toFixed(2)} in`;
-  else if (amount > 0) text += " · trace";
-  else if (chance < 15) text += " · no rain";
-  else text += " · little or none";
-  return { text, meter: Math.max(0, Math.min(100, chance)), rainy };
+  let detail = "no rain";
+  if (amount >= 0.01) detail = `${amount.toFixed(2)} in`;
+  else if (amount > 0) detail = "trace";
+  else if (chance >= 15) detail = "little";
+  const text = `${chance}% chance · ${detail}`;
+  return { text, chance: `${chance}%`, detail, meter: Math.max(0, Math.min(100, chance)), rainy };
+}
+
+export function layoutSpans(
+  rows: { hour: number }[],
+  events: CalendarEvent[],
+  iso: string,
+  zone: string,
+  example: boolean,
+): EventSpan[] {
+  const timed = events.filter((event) => !event.allDay);
+  const items = timed
+    .map((event) => {
+      let startIndex = -1;
+      let endIndex = -1;
+      rows.forEach((row, index) => {
+        const [start, end] = hourWindow(iso, row.hour, zone);
+        if (!overlaps(event, start, end)) return;
+        if (startIndex === -1) startIndex = index;
+        endIndex = index + 1;
+      });
+      return { event, startIndex, endIndex };
+    })
+    .filter((item) => item.startIndex >= 0)
+    .sort(
+      (a, b) =>
+        a.startIndex - b.startIndex ||
+        b.endIndex - a.endIndex ||
+        a.event.summary.localeCompare(b.event.summary),
+    );
+
+  const placed: EventSpan[] = [];
+  let cluster: { event: CalendarEvent; startIndex: number; endIndex: number; lane: number }[] = [];
+  let clusterEnd = -1;
+
+  const finish = () => {
+    const lanes = cluster.reduce((max, item) => Math.max(max, item.lane + 1), 0);
+    for (const item of cluster) {
+      placed.push({
+        key: item.event.id,
+        summary: item.event.summary,
+        location: item.event.location,
+        timeLabel: formatTimeRange(item.event.start, item.event.end, zone, item.event.point),
+        example,
+        startIndex: item.startIndex,
+        endIndex: item.endIndex,
+        lane: item.lane,
+        laneCount: lanes,
+      });
+    }
+    cluster = [];
+    clusterEnd = -1;
+  };
+
+  for (const item of items) {
+    if (cluster.length && item.startIndex >= clusterEnd) finish();
+    const used = new Set(cluster.filter((entry) => entry.endIndex > item.startIndex).map((entry) => entry.lane));
+    let lane = 0;
+    while (used.has(lane)) lane += 1;
+    cluster.push({ event: item.event, startIndex: item.startIndex, endIndex: item.endIndex, lane });
+    clusterEnd = Math.max(clusterEnd, item.endIndex);
+  }
+  if (cluster.length) finish();
+  return placed;
 }
 
 export function buildDay(options: {
@@ -71,7 +145,7 @@ export function buildDay(options: {
   example: boolean;
   showOvernight: boolean;
   now: Date;
-}): { rows: HourRow[]; allDay: CalendarEvent[]; overnightHidden: boolean } {
+}): { rows: HourRow[]; allDay: CalendarEvent[]; overnightHidden: boolean; spans: EventSpan[] } {
   const { iso, zone, events, example, showOvernight, now } = options;
   const timed = events.filter((event) => !event.allDay);
   const allDay = events.filter((event) => event.allDay);
@@ -107,46 +181,25 @@ export function buildDay(options: {
     .sort((a, b) => a - b)
     .map((hour) => {
       const point = byHour.get(hour) ?? blankHour(iso, hour);
-      const [start, end] = hourWindow(iso, hour, zone);
       const rain = rainLine(point.precipProbability, point.precipInches);
-      const starting: PlacedEvent[] = [];
-      const continuing: PlacedEvent[] = [];
-      const inHour = timed
-        .filter((event) => overlaps(event, start, end))
-        .sort((a, b) => a.start.getTime() - b.start.getTime());
-      for (const event of inHour) {
-        const begins = event.start >= start && event.start < end;
-        const placed: PlacedEvent = {
-          key: event.id,
-          summary: event.summary,
-          location: begins ? event.location : "",
-          timeLabel: begins
-            ? formatTimeRange(event.start, event.end, zone, event.point)
-            : `Continues until ${formatTime(event.end, zone)}`,
-          continues: !begins,
-          example,
-        };
-        if (begins) starting.push(placed);
-        else continuing.push(placed);
-      }
       const temperatureLabel = point.temperature == null ? "—" : `${Math.round(point.temperature)}°`;
       return {
         hour,
         timeLabel: clockLabel(hour),
         temperatureLabel,
-        tempColor: point.temperature == null ? "#246048" : tempColor(point.temperature),
+        band: tempBand(point.temperature),
         condition: conditionLabel(point.weatherCode),
         kind: conditionKind(point.weatherCode),
         rainLine: rain.text,
+        rainChance: rain.chance,
+        rainDetail: rain.detail,
         meter: rain.meter,
         rainy: rain.rainy,
         isNow: hour === nowHour,
-        starting,
-        continuing,
       };
     });
 
-  return { rows, allDay, overnightHidden };
+  return { rows, allDay, overnightHidden, spans: layoutSpans(rows, timed, iso, zone, example) };
 }
 
 export function hoursWithPlans(iso: string, zone: string, events: CalendarEvent[]): Set<number> {

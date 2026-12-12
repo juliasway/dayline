@@ -117,6 +117,16 @@ export function dayStart(iso: string, timeZone: string): Date {
   return zonedToUtc(y, m, d, 0, 0, 0, timeZone);
 }
 
+export function formatShortDate(iso: string): string {
+  const { y, m, d } = parseISODate(iso);
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
 export function formatLongDate(iso: string): string {
   const { y, m, d } = parseISODate(iso);
   return new Intl.DateTimeFormat("en-US", {
