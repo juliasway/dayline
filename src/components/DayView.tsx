@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CalendarEvent, HourPoint } from "../lib/types";
 import { buildDay, type EventSpan } from "../lib/view";
-import { WeatherGlyph } from "./Icons";
+import { LightningIcon, WeatherGlyph } from "./Icons";
 
 export function DayView({
   iso,
@@ -86,9 +86,9 @@ export function DayView({
               ref={(el) => {
                 rowRefs.current[index] = el;
               }}
-              className={`band${row.rainy ? " is-rainy" : ""}${row.isNow ? " is-now" : ""}`}
+              className={`band rain-${row.rainTier}${row.storm ? " is-storm" : ""}${row.isNow ? " is-now" : ""}`}
               style={{ background: row.band }}
-              aria-label={`${row.timeLabel}, ${row.temperatureLabel === "—" ? "no temperature yet" : `${row.temperatureLabel.replace("°", "")} degrees`}, ${row.condition}, ${row.rainLine}${here.length ? `. ${here.map((span) => span.summary).join(", ")}` : ""}`}
+              aria-label={`${row.timeLabel}, ${row.temperatureLabel === "—" ? "no temperature yet" : `${row.temperatureLabel.replace("°", "")} degrees`}, ${row.storm ? "thunderstorm, " : ""}${row.condition}, ${row.rainLine}${here.length ? `. ${here.map((span) => span.summary).join(", ")}` : ""}`}
             >
               <div className="schedule-space" />
               <div className="weather">
@@ -98,7 +98,7 @@ export function DayView({
                 </p>
                 <p className="wx-temp">
                   <span>{row.temperatureLabel}</span>
-                  <WeatherGlyph kind={row.kind} size={16} />
+                  {row.storm ? <LightningIcon /> : <WeatherGlyph kind={row.kind} size={16} />}
                 </p>
                 <div className="rain-track" aria-hidden="true">
                   <span className="rain-fill" style={{ width: `${row.meter}%` }} />

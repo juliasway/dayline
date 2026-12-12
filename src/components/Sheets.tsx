@@ -8,11 +8,17 @@ import { formatUpdated } from "../lib/time";
 export function PlaceSheet({
   current,
   recent,
+  usingCurrent,
+  locationNote,
+  onUseCurrent,
   onChoose,
   onClose,
 }: {
   current: Place;
   recent: Place[];
+  usingCurrent: boolean;
+  locationNote: string | null;
+  onUseCurrent: () => void;
   onChoose: (place: Place) => void;
   onClose: () => void;
 }) {
@@ -69,6 +75,15 @@ export function PlaceSheet({
           </button>
         </div>
         <p className="sheet-lead">Temperatures are in °F. Rain is in inches. The forecast follows the place you pick.</p>
+        <ul className="choice-list">
+          <li>
+            <button type="button" onClick={onUseCurrent} aria-current={usingCurrent ? "true" : undefined}>
+              <strong>Use current location</strong>
+              {usingCurrent ? <span>On</span> : null}
+            </button>
+          </li>
+        </ul>
+        {locationNote ? <p className="sheet-status">{locationNote}</p> : null}
         <label className="field">
           <span>Search for a city</span>
           <input

@@ -1,8 +1,10 @@
 import type { Forecast, Place } from "./types";
 import { DEFAULT_PLACE } from "./types";
 import { isValidZone } from "./time";
+import { readPlaceChoice, type PlaceMode } from "./location";
 
 const placeKey = "dayline.place";
+const placeModeKey = "dayline.placeMode";
 const recentKey = "dayline.recent";
 const textKey = "dayline.text";
 const forecastKey = "dayline.forecast";
@@ -67,13 +69,36 @@ function asPlace(value: unknown): Place | null {
 }
 
 export function loadPlace(): Place {
-  return asPlace(readJson(placeKey)) ?? DEFAULT_PLACE;
+  return loadPlaceChoice().place;
 }
 
-export function savePlace(place: Place): void {
+export function loadPlaceChoice(): { mode: PlaceMode; place: Place } {
+  try {
+    const mode = localStorage.getItem(placeModeKey);
+    return readPlaceChoice(mode, asPlace(readJson(placeKey)));
+  } catch {
+    return { mode: "current", place: DEFAULT_PLACE };
+  }
+}
+
+export function savePinnedPlace(place: Place): void {
   writeJson(placeKey, place);
+  try {
+    localStorage.setItem(placeModeKey, "pinned");
+  } catch {
+    /* The forecast still follows this place for this visit. */
+  }
   const recent = loadRecent().filter((item) => item.id !== place.id && item.id !== DEFAULT_PLACE.id);
   writeJson(recentKey, [place, ...recent].slice(0, 4));
+}
+
+export function saveCurrentPlace(place: Place): void {
+  writeJson(placeKey, place);
+  try {
+    localStorage.setItem(placeModeKey, "current");
+  } catch {
+    /* Same as a pinned save: this visit still has the place. */
+  }
 }
 
 export function loadRecent(): Place[] {

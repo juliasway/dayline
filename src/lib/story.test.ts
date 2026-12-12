@@ -87,6 +87,7 @@ describe("buildDay", () => {
     expect(span.timeLabel.replace("\u00a0", " ")).toBe("9:00–11:00 AM");
     expect(built.rows.find((row) => row.hour === 10)?.isNow).toBe(true);
     expect(built.rows.find((row) => row.hour === 9)?.band).toBe("#d4ebf8");
+    expect(built.rows.find((row) => row.hour === 9)?.rainTier).toBe("none");
     expect(built.rows.find((row) => row.hour === 10)?.band).toBe("#f8e7a4");
     expect(built.rows.find((row) => row.hour === 9)?.rainLine).toContain("%");
   });
@@ -114,5 +115,41 @@ describe("buildDay", () => {
     expect(game?.laneCount).toBe(2);
     expect(lunch?.laneCount).toBe(2);
     expect(game?.endIndex).toBe(lunch?.endIndex);
+  });
+
+  it("flags a thunderstorm hour for dense rain lines and a lightning mark", () => {
+    const built = buildDay({
+      iso: "2026-12-12",
+      zone,
+      hours: [
+        {
+          iso: "2026-12-12",
+          hour: 15,
+          temperature: 82,
+          precipProbability: 95,
+          precipInches: 0.4,
+          weatherCode: 99,
+        },
+        {
+          iso: "2026-12-12",
+          hour: 8,
+          temperature: 50,
+          precipProbability: 15,
+          precipInches: 0,
+          weatherCode: 1,
+        },
+      ],
+      events: [],
+      example: false,
+      showOvernight: false,
+      now: zonedToUtc(2026, 12, 12, 8, 0, 0, zone),
+    });
+    const storm = built.rows.find((row) => row.hour === 15);
+    const dry = built.rows.find((row) => row.hour === 8);
+    expect(storm?.rainTier).toBe("high");
+    expect(storm?.storm).toBe(true);
+    expect(storm?.band).toBe("#f6c98a");
+    expect(dry?.rainTier).toBe("none");
+    expect(dry?.band).toBe("#d4ebf8");
   });
 });

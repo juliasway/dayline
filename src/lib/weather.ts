@@ -20,6 +20,20 @@ export function tempBand(fahrenheit: number | null): string {
   return "#f4b0a8";
 }
 
+export type RainTier = "none" | "low" | "moderate" | "high";
+
+/** Diagonal rain lines follow the chance of rain, not the amount. */
+export function rainTier(probability: number | null): RainTier {
+  if (probability == null || Number.isNaN(probability) || probability < 20) return "none";
+  if (probability < 40) return "low";
+  if (probability < 70) return "moderate";
+  return "high";
+}
+
+export function isThunderstorm(code: number | null): boolean {
+  return code === 95 || code === 96 || code === 99;
+}
+
 export function conditionLabel(code: number | null): string {
   if (code == null) return "";
   if (code === 0) return "Clear";

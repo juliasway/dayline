@@ -55,6 +55,20 @@ export function WeatherGlyph({
   );
 }
 
+export function LightningIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M13.2 1.6 3.4 13.2h6.2l-1.1 9.2 10.2-12.4h-6.3l.8-8.4z"
+        fill="#ffe56a"
+        stroke="#3a2a08"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function Chevron({ dir }: { dir: "left" | "right" }) {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">

@@ -1,6 +1,6 @@
 import type { CalendarEvent, HourPoint } from "./types";
 import { addISODays, clockLabel, dayStart, formatTimeRange, parseISODate, zonedToUtc } from "./time";
-import { conditionKind, conditionLabel, tempBand } from "./weather";
+import { conditionKind, conditionLabel, isThunderstorm, rainTier, tempBand, type RainTier } from "./weather";
 
 export interface EventSpan {
   key: string;
@@ -26,6 +26,8 @@ export interface HourRow {
   rainDetail: string;
   meter: number;
   rainy: boolean;
+  rainTier: RainTier;
+  storm: boolean;
   isNow: boolean;
 }
 
@@ -195,6 +197,8 @@ export function buildDay(options: {
         rainDetail: rain.detail,
         meter: rain.meter,
         rainy: rain.rainy,
+        rainTier: rainTier(point.precipProbability),
+        storm: isThunderstorm(point.weatherCode),
         isNow: hour === nowHour,
       };
     });

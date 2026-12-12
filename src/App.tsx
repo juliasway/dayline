@@ -13,12 +13,13 @@ import {
   loadCalendar as loadSavedCalendar,
   loadForecast,
   loadInstallDismissed,
-  loadPlace,
+  loadPlaceChoice,
   loadRecent,
   loadTextSize,
   saveCalendar,
+  saveCurrentPlace,
   saveForecast,
-  savePlace,
+  savePinnedPlace,
   saveTextSize,
   type SavedCalendar,
   type TextSize,
@@ -34,9 +35,9 @@ import {
   startOfWeekISO,
   todayISO,
 } from "./lib/time";
-import type { CalendarEvent, Place } from "./lib/types";
-import { placeLabel } from "./lib/types";
+import { DEFAULT_PLACE, placeLabel, type CalendarEvent, type Place } from "./lib/types";
 import { dayHigh, dayIsRainy, fetchForecast, hoursOn } from "./lib/weather";
+import { requestCoordinates, reverseGeocode } from "./lib/location";
 
 const SIZES: TextSize[] = ["small", "medium", "large"];
 const SIZE_LABEL: Record<TextSize, string> = { small: "Small", medium: "Medium", large: "Large" };
@@ -47,13 +48,17 @@ function readName(ics: string, zone: string): string {
 }
 
 export function App() {
-  const [place, setPlace] = useState<Place>(loadPlace);
+  const initialPlace = loadPlaceChoice();
+  const [place, setPlace] = useState<Place>(initialPlace.place);
+  const [placeMode, setPlaceMode] = useState(initialPlace.mode);
+  const [locationNote, setLocationNote] = useState<string | null>(null);
+  const [locateTick, setLocateTick] = useState(0);
   const [recent, setRecent] = useState(loadRecent);
   const [textSize, setTextSize] = useState<TextSize>(loadTextSize);
   const [view, setView] = useState<"day" | "week">("day");
-  const [day, setDay] = useState(() => todayISO(loadPlace().timezone));
+  const [day, setDay] = useState(() => todayISO(initialPlace.place.timezone));
   const [now, setNow] = useState(() => new Date());
-  const [forecast, setForecast] = useState(() => loadForecast(loadPlace().id));
+  const [forecast, setForecast] = useState(() => loadForecast(initialPlace.place.id));
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [calendar, setCalendar] = useState<SavedCalendar | null>(loadSavedCalendar);
@@ -74,6 +79,35 @@ export function App() {
     document.documentElement.dataset.text = textSize;
     saveTextSize(textSize);
   }, [textSize]);
+
+  useEffect(() => {
+    if (placeMode !== "current") return;
+    let cancelled = false;
+    const zoneBefore = place.timezone;
+    const dayBefore = todayISO(zoneBefore);
+    (async () => {
+      const coords = await requestCoordinates(typeof navigator === "undefined" ? undefined : navigator.geolocation);
+      if (cancelled) return;
+      if (!coords) {
+        setPlace(DEFAULT_PLACE);
+        setDay((current) => (current === dayBefore ? todayISO(DEFAULT_PLACE.timezone) : current));
+        saveCurrentPlace(DEFAULT_PLACE);
+        setLocationNote("Showing The Villages because this phone did not share its location.");
+        return;
+      }
+      const named = await reverseGeocode(coords.latitude, coords.longitude);
+      if (cancelled) return;
+      setPlace(named);
+      setDay((current) => (current === dayBefore ? todayISO(named.timezone) : current));
+      saveCurrentPlace(named);
+      setLocationNote(null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Refresh only when she asks to follow the phone, not when the resolved place changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeMode, locateTick]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30000);
@@ -239,10 +273,19 @@ export function App() {
   }
 
   function choosePlace(next: Place) {
-    savePlace(next);
+    savePinnedPlace(next);
+    setPlaceMode("pinned");
     setPlace(next);
     setRecent(loadRecent());
+    setLocationNote(null);
     setDay(todayISO(next.timezone));
+    setView("day");
+    setSheet(null);
+  }
+
+  function useCurrentLocation() {
+    setPlaceMode("current");
+    setLocateTick((value) => value + 1);
     setView("day");
     setSheet(null);
   }
@@ -466,7 +509,15 @@ export function App() {
       </main>
 
       {sheet === "place" ? (
-        <PlaceSheet current={place} recent={recent} onChoose={choosePlace} onClose={() => setSheet(null)} />
+        <PlaceSheet
+          current={place}
+          recent={recent}
+          usingCurrent={placeMode === "current"}
+          locationNote={locationNote}
+          onUseCurrent={useCurrentLocation}
+          onChoose={choosePlace}
+          onClose={() => setSheet(null)}
+        />
       ) : null}
       {sheet === "calendar" ? (
         <CalendarSheet
