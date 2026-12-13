@@ -319,7 +319,10 @@ button.band {
   color: inherit;
   text-align: left;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(20, 56, 43, 0.12);
 }
+button.band:active { background: rgba(20, 56, 43, 0.06); }
 .weather {
   min-width: 0;
   padding: 0.35rem 0.4rem 0.4rem 0.45rem;
@@ -380,6 +383,7 @@ button.band {
   left: 0;
   width: 75%;
   height: 100%;
+  z-index: 4;
   pointer-events: none;
 }
 .span-event {
@@ -387,12 +391,34 @@ button.band {
   box-sizing: border-box;
   overflow: hidden;
   pointer-events: auto;
+  display: flex;
+  flex-direction: column;
   background: rgba(255, 253, 248, 0.78);
   border: 1px solid rgba(27, 40, 34, 0.28);
   border-left: 4px solid var(--green-900);
   border-radius: 10px;
   padding: 0.35rem 0.5rem 0.4rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(20, 56, 43, 0.12);
 }
+.span-event .event-open {
+  appearance: none;
+  flex: 1;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(20, 56, 43, 0.12);
+}
+.span-event .event-open:active,
+.span-event:active { background: rgba(20, 56, 43, 0.08); }
 .span-event h2 {
   margin: 0;
   font-size: 0.98rem;
@@ -410,12 +436,21 @@ button.band {
 }
 .all-day h2 { margin: 0 0 0.4rem; font-size: 1rem; }
 .all-day ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45rem; }
-.all-day li {
+.all-day li { padding: 0; }
+.all-day-open {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
   background: var(--cream-2);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 0.6rem 0.75rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(20, 56, 43, 0.12);
 }
+.all-day-open:active { background: rgba(20, 56, 43, 0.08); }
 .all-day strong, .all-day .where { display: block; }
 .hours + .text-button, .day > .text-button {
   margin: 0.4rem 0.9rem 0.2rem;
@@ -448,7 +483,10 @@ button.band {
   display: grid;
   gap: 0.35rem;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(20, 56, 43, 0.12);
 }
+.week-open:active { background: rgba(20, 56, 43, 0.06); }
 .week-events { list-style: none; margin: 0.2rem 0 0; padding: 0; }
 .week-events button {
   width: 100%;
@@ -462,7 +500,10 @@ button.band {
   font-weight: 700;
   padding: 0.4rem 0 0.1rem;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(20, 56, 43, 0.12);
 }
+.week-events button:active { background: rgba(20, 56, 43, 0.08); }
 .week-card-head, .week-name { display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap; }
 .week-card-head { justify-content: space-between; }
 .week-card strong { font-size: 1.15rem; }

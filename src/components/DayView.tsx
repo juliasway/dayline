@@ -67,8 +67,10 @@ export function DayView({
           <ul>
             {built.allDay.map((event) => (
               <li key={event.id}>
-                <strong>{event.summary}</strong>
-                {event.location ? <span className="where">{event.location}</span> : null}
+                <button type="button" className="all-day-open" onClick={() => onOpenEvent(event.id)}>
+                  <strong>{event.summary}</strong>
+                  {event.location ? <span className="where">{event.location}</span> : null}
+                </button>
               </li>
             ))}
           </ul>
@@ -152,18 +154,8 @@ function SpanCard({
   const gap = 4;
   const inset = 5;
   return (
-    <article
+    <div
       className="span-event"
-      role="button"
-      tabIndex={0}
-      aria-label={`Open ${span.summary}`}
-      onClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
       style={{
         top: start.top + 4,
         height: Math.max(36, end.top + end.height - start.top - 8),
@@ -171,19 +163,15 @@ function SpanCard({
         left: `calc(${inset}px + ${span.lane} * ((100% - ${inset * 2}px - ${(lanes - 1) * gap}px) / ${lanes} + ${gap}px))`,
       }}
     >
-      <h2>{span.summary}</h2>
-      <p className="when">{span.timeLabel}</p>
+      <button type="button" className="event-open" aria-label={`Open ${span.summary}`} onClick={onOpen}>
+        <h2>{span.summary}</h2>
+        <p className="when">{span.timeLabel}</p>
+      </button>
       {span.location ? (
-        <a
-          className="where"
-          href={`https://maps.apple.com/?q=${encodeURIComponent(span.location)}`}
-          target="_blank"
-          rel="noreferrer"
-          onClick={(event) => event.stopPropagation()}
-        >
+        <a className="where" href={`https://maps.apple.com/?q=${encodeURIComponent(span.location)}`}>
           {span.location}
         </a>
       ) : null}
-    </article>
+    </div>
   );
 }
