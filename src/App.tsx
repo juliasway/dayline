@@ -15,6 +15,7 @@ import {
   loadCalendar as loadSavedCalendar,
   loadForecast,
   forgetLocalEvent,
+  hydrateCalendarIcs,
   loadInstallDismissed,
   loadLocalEvents,
   loadPlaceChoice,
@@ -26,6 +27,7 @@ import {
   rememberLocalEvent,
   savePinnedPlace,
   saveTextSize,
+  shouldRefreshCalendar,
   type SavedCalendar,
   type TextSize,
 } from "./lib/storage";
@@ -171,7 +173,21 @@ export function App() {
   }, [place, refreshTick]);
 
   useEffect(() => {
-    if (!calendar?.url || calendar.pasted) return;
+    let cancelled = false;
+    hydrateCalendarIcs().then((ics) => {
+      if (cancelled || !ics) return;
+      setCalendar((current) => {
+        if (!current || current.ics.includes("BEGIN:VCALENDAR")) return current;
+        return { ...current, ics };
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!calendar || !shouldRefreshCalendar(calendar) || !calendar.url) return;
     const url = calendar.url;
     let cancelled = false;
     setCalendarLoading(true);

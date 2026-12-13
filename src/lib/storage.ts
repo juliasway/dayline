@@ -9,7 +9,6 @@ const placeModeKey = "dayline.placeMode";
 const recentKey = "dayline.recent";
 const textKey = "dayline.text";
 const forecastKey = "dayline.forecast";
-const calendarKey = "dayline.calendar";
 const installKey = "dayline.installHint";
 const localEventsKey = "dayline.localEvents";
 
@@ -141,22 +140,279 @@ export function saveForecast(forecast: Forecast): void {
   writeJson(forecastKey, forecast);
 }
 
+export const CALENDAR_META_KEY = "dayline.calendarMeta";
+export const CALENDAR_LEGACY_KEY = "dayline.calendar";
+export const CALENDAR_ICS_FALLBACK_KEY = "dayline.calendarIcs";
+export const CALENDAR_DB_NAME = "dayline";
+export const CALENDAR_BLOB_STORE = "blobs";
+export const CALENDAR_ICS_KEY = "calendarIcs";
+
+const SMALL_ICS_LIMIT = 150_000;
+
+export interface CalendarMeta {
+  url: string | null;
+  pasted: boolean;
+  name: string;
+  sourceLabel: string;
+  viaRelay: boolean;
+  fetchedAt: number;
+}
+
+export interface KeyValueStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export interface BlobStore {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+export function calendarMetaOf(calendar: SavedCalendar): CalendarMeta {
+  return {
+    url: calendar.url,
+    pasted: Boolean(calendar.pasted),
+    name: calendar.name || "",
+    sourceLabel: calendar.sourceLabel || "",
+    viaRelay: Boolean(calendar.viaRelay),
+    fetchedAt: typeof calendar.fetchedAt === "number" ? calendar.fetchedAt : 0,
+  };
+}
+
+export function shouldRefreshCalendar(calendar: SavedCalendar | null): boolean {
+  return Boolean(calendar?.url) && !calendar?.pasted;
+}
+
+function asCalendarMeta(value: unknown): CalendarMeta | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as Partial<SavedCalendar>;
+  if (item.url != null && typeof item.url !== "string") return null;
+  if (!item.url && !item.pasted && !item.name) return null;
+  return calendarMetaOf({
+    url: item.url ?? null,
+    pasted: Boolean(item.pasted),
+    ics: "",
+    name: item.name || "",
+    sourceLabel: item.sourceLabel || "",
+    viaRelay: Boolean(item.viaRelay),
+    fetchedAt: typeof item.fetchedAt === "number" ? item.fetchedAt : 0,
+  });
+}
+
+function readMeta(storage: KeyValueStore): CalendarMeta | null {
+  try {
+    const raw = storage.getItem(CALENDAR_META_KEY);
+    if (!raw) return null;
+    return asCalendarMeta(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function writeMeta(storage: KeyValueStore, meta: CalendarMeta): void {
+  const payload = JSON.stringify(meta);
+  try {
+    storage.setItem(CALENDAR_META_KEY, payload);
+  } catch {
+    try {
+      storage.removeItem(CALENDAR_LEGACY_KEY);
+    } catch {
+      /* The old copy may already be gone. */
+    }
+    try {
+      storage.removeItem(CALENDAR_ICS_FALLBACK_KEY);
+    } catch {
+      /* ignore */
+    }
+    storage.setItem(CALENDAR_META_KEY, payload);
+  }
+}
+
+function readLegacy(storage: KeyValueStore): SavedCalendar | null {
+  try {
+    const raw = storage.getItem(CALENDAR_LEGACY_KEY);
+    if (!raw) return null;
+    const parsed = asCalendarMeta(JSON.parse(raw));
+    if (!parsed) return null;
+    const ics = typeof (JSON.parse(raw) as { ics?: unknown }).ics === "string" ? (JSON.parse(raw) as { ics: string }).ics : "";
+    return { ...parsed, ics };
+  } catch {
+    return null;
+  }
+}
+
+function rememberSmallIcs(storage: KeyValueStore, ics: string): void {
+  if (!ics.includes("BEGIN:VCALENDAR") || ics.length > SMALL_ICS_LIMIT) return;
+  try {
+    storage.setItem(CALENDAR_ICS_FALLBACK_KEY, ics);
+  } catch {
+    /* Metadata is already saved. A later refresh can refill a linked calendar. */
+  }
+}
+
+function idbAvailable(): boolean {
+  return typeof indexedDB !== "undefined";
+}
+
+function openCalendarDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(CALENDAR_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(CALENDAR_BLOB_STORE)) db.createObjectStore(CALENDAR_BLOB_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+const indexedDbBlobs: BlobStore = {
+  async get(key) {
+    if (!idbAvailable()) return null;
+    const db = await openCalendarDb();
+    try {
+      return await new Promise<string | null>((resolve, reject) => {
+        const request = db.transaction(CALENDAR_BLOB_STORE, "readonly").objectStore(CALENDAR_BLOB_STORE).get(key);
+        request.onsuccess = () => resolve(typeof request.result === "string" ? request.result : null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  },
+  async set(key, value) {
+    if (!idbAvailable()) throw new Error("IndexedDB unavailable");
+    const db = await openCalendarDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const request = db.transaction(CALENDAR_BLOB_STORE, "readwrite").objectStore(CALENDAR_BLOB_STORE).put(value, key);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  },
+  async delete(key) {
+    if (!idbAvailable()) return;
+    const db = await openCalendarDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const request = db.transaction(CALENDAR_BLOB_STORE, "readwrite").objectStore(CALENDAR_BLOB_STORE).delete(key);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  },
+};
+
+function browserDeps(): { storage: KeyValueStore; blobs: BlobStore } {
+  return { storage: localStorage, blobs: indexedDbBlobs };
+}
+
+export function loadCalendarFrom(storage: KeyValueStore, blobs?: BlobStore): SavedCalendar | null {
+  let meta = readMeta(storage);
+  if (!meta) {
+    const legacy = readLegacy(storage);
+    if (!legacy) return null;
+    meta = calendarMetaOf(legacy);
+    writeMeta(storage, meta);
+    try {
+      storage.removeItem(CALENDAR_LEGACY_KEY);
+    } catch {
+      /* The new metadata is already stored. */
+    }
+    if (legacy.ics.includes("BEGIN:VCALENDAR")) void blobs?.set(CALENDAR_ICS_KEY, legacy.ics);
+    return { ...meta, ics: legacy.ics };
+  }
+  let ics = "";
+  try {
+    const small = storage.getItem(CALENDAR_ICS_FALLBACK_KEY);
+    if (small?.includes("BEGIN:VCALENDAR")) ics = small;
+  } catch {
+    ics = "";
+  }
+  return { ...meta, ics };
+}
+
 export function loadCalendar(): SavedCalendar | null {
-  const saved = readJson<SavedCalendar>(calendarKey);
-  if (!saved || typeof saved.ics !== "string" || !saved.ics.includes("BEGIN:VCALENDAR")) return null;
-  return saved;
+  try {
+    return loadCalendarFrom(localStorage, indexedDbBlobs);
+  } catch {
+    return null;
+  }
+}
+
+export async function persistCalendar(
+  calendar: SavedCalendar,
+  deps: { storage: KeyValueStore; blobs: BlobStore } = browserDeps(),
+): Promise<void> {
+  writeMeta(deps.storage, calendarMetaOf(calendar));
+  if (!calendar.ics.includes("BEGIN:VCALENDAR")) return;
+  try {
+    await deps.blobs.set(CALENDAR_ICS_KEY, calendar.ics);
+    try {
+      deps.storage.removeItem(CALENDAR_ICS_FALLBACK_KEY);
+      deps.storage.removeItem(CALENDAR_LEGACY_KEY);
+    } catch {
+      /* The link is already safe in the metadata record. */
+    }
+  } catch {
+    rememberSmallIcs(deps.storage, calendar.ics);
+  }
 }
 
 export function saveCalendar(calendar: SavedCalendar): void {
-  writeJson(calendarKey, calendar);
+  void persistCalendar(calendar);
 }
 
-export function clearCalendar(): void {
+export async function hydrateCalendarIcs(
+  deps: { storage: KeyValueStore; blobs: BlobStore } = browserDeps(),
+): Promise<string | null> {
   try {
-    localStorage.removeItem(calendarKey);
+    const stored = await deps.blobs.get(CALENDAR_ICS_KEY);
+    if (stored?.includes("BEGIN:VCALENDAR")) return stored;
+  } catch {
+    /* Fall through to the small local copy. */
+  }
+  try {
+    const small = deps.storage.getItem(CALENDAR_ICS_FALLBACK_KEY);
+    if (small?.includes("BEGIN:VCALENDAR")) return small;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function clearCalendarStore(deps: { storage: KeyValueStore; blobs: BlobStore } = browserDeps()): Promise<void> {
+  try {
+    deps.storage.removeItem(CALENDAR_META_KEY);
   } catch {
     /* ignore */
   }
+  try {
+    deps.storage.removeItem(CALENDAR_LEGACY_KEY);
+  } catch {
+    /* ignore */
+  }
+  try {
+    deps.storage.removeItem(CALENDAR_ICS_FALLBACK_KEY);
+  } catch {
+    /* ignore */
+  }
+  try {
+    await deps.blobs.delete(CALENDAR_ICS_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearCalendar(): void {
+  void clearCalendarStore();
 }
 
 function asStoredEvent(value: unknown): StoredEvent | null {
