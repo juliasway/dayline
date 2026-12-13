@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CalendarSheet, PlaceSheet } from "./components/Sheets";
 import { Chevron, PlusIcon, RefreshIcon } from "./components/Icons";
 import { DayView } from "./components/DayView";
+import { PullToRefresh } from "./components/PullToRefresh";
 import { AddEventSheet, EventDetailSheet, draftForHour, type EventDraft } from "./components/EventSheets";
 import { WeekView } from "./components/WeekView";
 import { loadCalendar as fetchCalendarFeed } from "./lib/calendarFetch";
@@ -123,10 +124,19 @@ export function App() {
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30000);
     const nav = navigator as Navigator & { standalone?: boolean };
-    setStandalone(
-      nav.standalone === true || window.matchMedia("(display-mode: standalone)").matches,
-    );
-    return () => window.clearInterval(timer);
+    let displayStandalone = false;
+    try {
+      displayStandalone = window.matchMedia("(display-mode: standalone)").matches;
+    } catch {
+      displayStandalone = false;
+    }
+    const isStandalone = nav.standalone === true || displayStandalone;
+    setStandalone(isStandalone);
+    document.documentElement.classList.toggle("standalone", isStandalone);
+    return () => {
+      window.clearInterval(timer);
+      document.documentElement.classList.remove("standalone");
+    };
   }, []);
 
   useEffect(() => {
@@ -263,17 +273,19 @@ export function App() {
 
   const selectedHours = hoursOn(forecast, day);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const header = document.querySelector(".top");
     if (!header) return;
     const apply = () => {
-      document.documentElement.style.setProperty("--header-h", `${header.getBoundingClientRect().height}px`);
+      const height = Math.ceil(header.getBoundingClientRect().height);
+      if (height <= 0) return;
+      document.documentElement.style.setProperty("--header-h", `${height}px`);
     };
     apply();
-    const observer = new ResizeObserver(apply);
-    observer.observe(header);
-    return () => observer.disconnect();
-  }, [view, textSize, day]);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
+    observer?.observe(header);
+    return () => observer?.disconnect();
+  }, [view, textSize, day, standalone]);
 
   useEffect(() => {
     if (didOpenScroll.current || view !== "day" || day !== today) return;
@@ -414,6 +426,7 @@ export function App() {
   return (
     <div className="app">
       <header className="top">
+        <div className="status-shield" aria-hidden="true" />
         <div className="top-row">
           <p className="brand">Dayline</p>
           <button
@@ -499,6 +512,11 @@ export function App() {
           })}
         </nav>
       </header>
+      <PullToRefresh
+        disabled={Boolean(sheet || addDraft || selectedId)}
+        busy={weatherLoading || calendarLoading}
+        onRefresh={() => setRefreshTick((value) => value + 1)}
+      />
 
       <main>
         {view === "day" ? (

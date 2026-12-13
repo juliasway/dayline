@@ -9,7 +9,7 @@
   --line: #e0d5c6;
   --rain: #0c4d78;
   --danger: #8d2c2c;
-  --header-h: 8rem;
+  --header-h: 13.5rem;
   color-scheme: light;
   font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
   font-size: 100%;
@@ -24,6 +24,7 @@ html[data-text="large"] { font-size: 106.25%; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+html { overscroll-behavior-y: none; }
 body {
   background: var(--cream);
   min-height: 100vh;
@@ -42,35 +43,73 @@ body.sheet-open { overflow: hidden; }
   min-height: 100vh;
   min-height: 100dvh;
   background: var(--cream);
+  padding-top: var(--header-h);
 }
 
 .top {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 5;
-  background: var(--green-900);
+  left: 0;
+  right: 0;
+  z-index: 12;
+  background-color: #14382b;
   color: #f6f1e7;
-  padding: calc(0.28rem + env(safe-area-inset-top)) 0.55rem 0.3rem;
+  padding: 0 max(0.7rem, env(safe-area-inset-right, 0px)) 0.35rem max(0.7rem, env(safe-area-inset-left, 0px));
+  touch-action: manipulation;
 }
+.top button { touch-action: manipulation; -webkit-tap-highlight-color: rgba(246, 241, 231, 0.28); }
+.status-shield {
+  height: calc(env(safe-area-inset-top, 0px) + 0.45rem);
+  pointer-events: none;
+}
+@media (display-mode: standalone) and (orientation: portrait) {
+  .status-shield {
+    height: calc(max(env(safe-area-inset-top, 0px), 3.4rem) + 1.15rem);
+  }
+}
+html.standalone .status-shield {
+  height: calc(max(env(safe-area-inset-top, 0px), 3.4rem) + 1.15rem);
+}
+.pull-cue {
+  display: grid;
+  align-items: end;
+  justify-content: center;
+  overflow: hidden;
+  height: 0;
+  color: var(--green-900);
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.pull-cue span { padding-bottom: 0.35rem; }
+.pull-cue.is-open { transition: height 180ms ease; }
+.pull-cue.is-dragging { transition: none; }
 .top-row, .date-row {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.28rem;
   min-width: 0;
+  max-width: 100%;
 }
-.top-row { min-height: 2rem; }
-.date-row { min-height: 2rem; margin-top: 0.1rem; }
+.top-row { min-height: 2.5rem; }
+.date-row { min-height: 2.5rem; margin-top: 0.12rem; }
 .brand {
   font-family: Georgia, "Iowan Old Style", Palatino, "Palatino Linotype", serif;
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   line-height: 1;
   margin: 0;
   letter-spacing: -0.03em;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .place {
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
-  max-width: 42vw;
+  max-width: none;
   margin: 0;
   padding: 0.1rem 0;
   border: 0;
@@ -84,28 +123,31 @@ body.sheet-open { overflow: hidden; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-height: 2.5rem;
+  line-height: 2.5rem;
 }
 .tools {
   display: flex;
   align-items: center;
-  gap: 0.28rem;
+  gap: 0.18rem;
   margin-left: auto;
   flex: 0 0 auto;
 }
 .tool {
   flex: 0 0 auto;
-  min-height: 2rem;
-  min-width: 2rem;
-  padding: 0.15rem 0.55rem;
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  padding: 0.1rem 0.42rem;
   border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
   color: inherit;
   font-weight: 700;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
+  touch-action: manipulation;
 }
-.text-tool { padding-inline: 0.6rem; }
-.icon-tool { padding: 0; display: grid; place-items: center; }
+.text-tool { padding-inline: 0.48rem; }
+.icon-tool { width: 2.5rem; height: 2.5rem; padding: 0; display: grid; place-items: center; }
 .icon-tool svg { width: 18px; height: 18px; }
 h1 {
   flex: 1;
@@ -137,14 +179,15 @@ h1 {
   flex: 0 0 auto;
 }
 .segment button {
-  min-height: 1.7rem;
+  min-height: 2.25rem;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: inherit;
   font-weight: 800;
   font-size: 0.78rem;
-  padding: 0 0.55rem;
+  padding: 0 0.5rem;
+  touch-action: manipulation;
 }
 .segment button[aria-pressed="true"] {
   background: var(--cream);
@@ -157,7 +200,7 @@ h1 {
   margin-top: 0.28rem;
 }
 .weekstrip button {
-  min-height: 2.15rem;
+  min-height: 2.4rem;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -648,7 +691,14 @@ a.btn { display: grid; place-items: center; text-decoration: none; margin-top: 0
     flex-wrap: wrap;
     align-items: center;
     gap: 0.15rem 0.4rem;
-    padding: 0.15rem 0.45rem 0.18rem;
+    padding-top: 0;
+    padding-right: max(0.45rem, env(safe-area-inset-right, 0px));
+    padding-bottom: 0.18rem;
+    padding-left: max(0.45rem, env(safe-area-inset-left, 0px));
+  }
+  .status-shield,
+  html.standalone .status-shield {
+    height: calc(env(safe-area-inset-top, 0px) + 0.2rem);
   }
   .top-row, .date-row { display: contents; }
   .brand { order: 1; font-size: 1rem; }
@@ -669,6 +719,7 @@ a.btn { display: grid; place-items: center; text-decoration: none; margin-top: 0
 }
 @media (min-width: 1100px) {
   .app { max-width: 46rem; margin: 0 auto; box-shadow: 0 0 0 1px rgba(20, 56, 43, 0.15); }
+  .top { width: min(46rem, 100%); left: 50%; right: auto; transform: translateX(-50%); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
