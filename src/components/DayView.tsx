@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { CalendarEvent, HourPoint } from "../lib/types";
 import { buildDay, type EventSpan } from "../lib/view";
 import { LightningIcon, WeatherGlyph } from "./Icons";
+import { measureHourRows, sameRowMetrics, type RowMetric } from "./measureRows";
 
 export function DayView({
   iso,
@@ -26,38 +27,33 @@ export function DayView({
   const built = buildDay({ iso, zone, hours, events, showOvernight, now });
   const timedCount = events.filter((event) => !event.allDay).length;
   const timelineRef = useRef<HTMLDivElement>(null);
-  const rowRefs = useRef<(HTMLElement | null)[]>([]);
-  const [metrics, setMetrics] = useState<{ top: number; height: number }[]>([]);
+  const expectedCount = useRef(built.rows.length);
+  expectedCount.current = built.rows.length;
+  const [metrics, setMetrics] = useState<RowMetric[]>([]);
 
   const layoutKey = `${iso}|${showOvernight}|${built.rows.map((row) => row.hour).join(",")}|${built.spans.map((span) => span.key).join(",")}`;
   useLayoutEffect(() => {
     const root = timelineRef.current;
     if (!root) return;
     const measure = () => {
-      const base = root.getBoundingClientRect().top;
-      const next = rowRefs.current.map((el) => {
-        if (!el) return { top: 0, height: 0 };
-        const rect = el.getBoundingClientRect();
-        return { top: Math.round(rect.top - base), height: Math.round(rect.height) };
-      });
-      setMetrics((prev) => {
-        if (
-          prev.length === next.length &&
-          prev.every((item, index) => item.top === next[index]?.top && item.height === next[index]?.height)
-        ) {
-          return prev;
-        }
-        return next;
-      });
+      const live = timelineRef.current;
+      if (!live) return;
+      const next = measureHourRows(live, expectedCount.current);
+      if (!next) return;
+      setMetrics((prev) => (sameRowMetrics(prev, next) ? prev : next));
     };
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    for (const el of rowRefs.current) if (el) observer.observe(el);
-    return () => observer.disconnect();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(root);
+    for (const band of root.children) {
+      if (band instanceof HTMLElement && band.classList.contains("band")) observer?.observe(band);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, [layoutKey]);
-
-  rowRefs.current = [];
 
   return (
     <div className="day">
@@ -89,9 +85,6 @@ export function DayView({
               key={row.hour}
               type="button"
               id={row.isNow ? "now-hour" : undefined}
-              ref={(el) => {
-                rowRefs.current[index] = el;
-              }}
               className={`band rain-${row.rainTier}${row.storm ? " is-storm" : ""}${row.isNow ? " is-now" : ""}`}
               style={{ background: row.band }}
               aria-label={`Add an event at ${row.timeLabel}. ${row.temperatureLabel === "—" ? "No temperature yet" : `${row.temperatureLabel.replace("°", "")} degrees`}, ${row.rainLine}${here.length ? `. ${here.map((span) => span.summary).join(", ")}` : ""}`}
@@ -138,7 +131,7 @@ export function SpanCard({
   onOpen,
 }: {
   span: EventSpan;
-  metrics: { top: number; height: number }[];
+  metrics: RowMetric[];
   onOpen: () => void;
 }) {
   const start = metrics[span.startIndex];
