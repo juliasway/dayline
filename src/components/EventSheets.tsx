@@ -149,7 +149,11 @@ export function EventDetailSheet({
           </button>
         </div>
         <p className="detail-line">{when}</p>
-        {event.location ? <p className="detail-line">{event.location}</p> : null}
+        {event.location ? (
+          <a className="detail-line map-link" href={`https://maps.apple.com/?q=${encodeURIComponent(event.location)}`}>
+            {event.location}
+          </a>
+        ) : null}
         {event.notes ? <p className="detail-notes">{event.notes}</p> : null}
         <a className="btn" href={calshowUrl(event.start.getTime())}>
           Open in Apple Calendar

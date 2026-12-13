@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DayView } from "./DayView";
+import { DayView, SpanCard } from "./DayView";
+import type { EventSpan } from "../lib/view";
 import { EventDetailSheet } from "./EventSheets";
 import { dayStart, zonedToUtc } from "../lib/time";
 import { addISODays } from "../lib/time";
@@ -38,8 +39,35 @@ describe("event taps", () => {
     expect(html).toContain('class="all-day-open"');
     expect(html).toContain("Town market");
     expect(html).toContain("Add an event at");
-    expect(html).toMatch(/<button[^>]*class="all-day-open"[^>]*>/);
-    expect(html).toMatch(/<button[^>]*class="band[^"]*"[^>]*>/);
+    const buttons = [...html.matchAll(/<button\b([^>]*)>/g)].map((match) => match[1] ?? "");
+    const bands = buttons.filter((attrs) => attrs.includes('class="band'));
+    expect(bands.length).toBe(16);
+    expect(bands.every((attrs) => attrs.includes('type="button"'))).toBe(true);
+  });
+
+  it("makes the whole event card one button and keeps maps off the card", () => {
+    const span: EventSpan = {
+      key: "bridge",
+      summary: "Bridge",
+      location: "Club house",
+      timeLabel: "2:00–3:00 PM",
+      startIndex: 0,
+      endIndex: 1,
+      lane: 0,
+      laneCount: 1,
+    };
+    const html = renderToStaticMarkup(
+      createElement(SpanCard, {
+        span,
+        metrics: [{ top: 12, height: 80 }],
+        onOpen: () => undefined,
+      }),
+    );
+    expect(html).toMatch(/<button\b[^>]*type="button"[^>]*class="span-event"/);
+    expect(html).toContain("Bridge");
+    expect(html).toContain("Club house");
+    expect(html).toContain('class="where"');
+    expect(html).not.toContain("<a");
   });
 
   it("opens event details with a same-window Apple Calendar link", () => {
@@ -55,6 +83,7 @@ describe("event taps", () => {
     expect(html).toContain("Town market");
     expect(html).toContain("Bring a bag");
     expect(html).toContain("Open in Apple Calendar");
+    expect(html).toContain('href="https://maps.apple.com/?q=The%20square"');
     expect(html).toContain('href="calshow:');
     expect(html).not.toContain("target=");
     expect(html).toContain("Edit or delete in Apple Calendar");
