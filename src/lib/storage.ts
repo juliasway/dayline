@@ -464,3 +464,180 @@ export function dismissInstallHint(): void {
     /* ignore */
   }
 }
+
+/* ---------- Multiple calendars ---------- */
+
+export const CALENDARS_META_KEY = "dayline.calendarsMeta";
+
+export interface SavedCalendarEntry extends SavedCalendar {
+  id: string;
+}
+
+interface StoredEntryMeta extends CalendarMeta {
+  id: string;
+}
+
+function blobKeyFor(id: string): string {
+  return id === "primary" ? CALENDAR_ICS_KEY : `${CALENDAR_ICS_KEY}:${id}`;
+}
+
+function fallbackKeyFor(id: string): string {
+  return id === "primary" ? CALENDAR_ICS_FALLBACK_KEY : `${CALENDAR_ICS_FALLBACK_KEY}.${id}`;
+}
+
+export function newCalendarId(): string {
+  const random =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(16).slice(2, 10);
+  return `cal-${Date.now().toString(36)}-${random}`;
+}
+
+function readEntriesMeta(storage: KeyValueStore): StoredEntryMeta[] | null {
+  try {
+    const raw = storage.getItem(CALENDARS_META_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    const out: StoredEntryMeta[] = [];
+    for (const item of parsed) {
+      const meta = asCalendarMeta(item);
+      const id = item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string" ? (item as { id: string }).id : "";
+      if (meta && id) out.push({ ...meta, id });
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function smallIcs(storage: KeyValueStore, id: string): string {
+  try {
+    const small = storage.getItem(fallbackKeyFor(id));
+    if (small?.includes("BEGIN:VCALENDAR")) return small;
+  } catch {
+    /* ignore */
+  }
+  return "";
+}
+
+/**
+ * Every saved calendar. A calendar saved by the older one-calendar version is carried over
+ * unchanged as the first entry (id "primary"), so nothing Julia already connected is lost.
+ */
+export function loadCalendarsFrom(storage: KeyValueStore, blobs?: BlobStore): SavedCalendarEntry[] {
+  const list = readEntriesMeta(storage);
+  if (list) {
+    return list.map((meta) => ({ ...meta, ics: smallIcs(storage, meta.id) }));
+  }
+  const single = loadCalendarFrom(storage, blobs);
+  if (!single) return [];
+  return [{ ...single, id: "primary" }];
+}
+
+export function loadCalendars(): SavedCalendarEntry[] {
+  try {
+    return loadCalendarsFrom(localStorage, indexedDbBlobs);
+  } catch {
+    return [];
+  }
+}
+
+function writeEntriesMeta(storage: KeyValueStore, entries: SavedCalendarEntry[]): void {
+  const payload = JSON.stringify(
+    entries.map((entry) => ({ id: entry.id, ...calendarMetaOf(entry) })),
+  );
+  storage.setItem(CALENDARS_META_KEY, payload);
+}
+
+export async function persistCalendars(
+  entries: SavedCalendarEntry[],
+  deps: { storage: KeyValueStore; blobs: BlobStore } = browserDeps(),
+): Promise<void> {
+  writeEntriesMeta(deps.storage, entries);
+  // Keep the old single-calendar record pointing at the first calendar, for safety.
+  if (entries[0]) {
+    try {
+      writeMeta(deps.storage, calendarMetaOf(entries[0]));
+    } catch {
+      /* The list is already saved. */
+    }
+  }
+  for (const entry of entries) {
+    if (!entry.ics.includes("BEGIN:VCALENDAR")) continue;
+    try {
+      await deps.blobs.set(blobKeyFor(entry.id), entry.ics);
+      try {
+        deps.storage.removeItem(fallbackKeyFor(entry.id));
+      } catch {
+        /* ignore */
+      }
+    } catch {
+      if (entry.ics.length <= SMALL_ICS_LIMIT) {
+        try {
+          deps.storage.setItem(fallbackKeyFor(entry.id), entry.ics);
+        } catch {
+          /* A linked calendar can be fetched again later. */
+        }
+      }
+    }
+  }
+}
+
+export function saveCalendars(entries: SavedCalendarEntry[]): void {
+  void persistCalendars(entries);
+}
+
+export async function hydrateCalendarsIcs(
+  entries: SavedCalendarEntry[],
+  deps: { storage: KeyValueStore; blobs: BlobStore } = browserDeps(),
+): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  for (const entry of entries) {
+    if (entry.ics.includes("BEGIN:VCALENDAR")) {
+      found.set(entry.id, entry.ics);
+      continue;
+    }
+    try {
+      const stored = await deps.blobs.get(blobKeyFor(entry.id));
+      if (stored?.includes("BEGIN:VCALENDAR")) {
+        found.set(entry.id, stored);
+        continue;
+      }
+    } catch {
+      /* Fall through to the small local copy. */
+    }
+    const small = smallIcs(deps.storage, entry.id);
+    if (small) found.set(entry.id, small);
+  }
+  return found;
+}
+
+export async function deleteCalendarData(
+  id: string,
+  deps: { storage: KeyValueStore; blobs: BlobStore } = browserDeps(),
+): Promise<void> {
+  try {
+    deps.storage.removeItem(fallbackKeyFor(id));
+  } catch {
+    /* ignore */
+  }
+  try {
+    await deps.blobs.delete(blobKeyFor(id));
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function clearAllCalendars(
+  ids: string[],
+  deps: { storage: KeyValueStore; blobs: BlobStore } = browserDeps(),
+): Promise<void> {
+  try {
+    deps.storage.setItem(CALENDARS_META_KEY, "[]");
+  } catch {
+    /* ignore */
+  }
+  await clearCalendarStore(deps);
+  for (const id of ids) await deleteCalendarData(id, deps);
+}

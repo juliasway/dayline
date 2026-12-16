@@ -15,7 +15,7 @@ After that, Dayline opens from its icon like any other app. The screen works off
 
 ## Connect a calendar
 
-Websites cannot read the Calendar app directly. Dayline asks once for a read-only link and remembers it on the phone.
+Websites cannot read the Calendar app directly. Dayline asks once for a read-only link and remembers it on the phone. More than one calendar can be added, for example a shared calendar; each keeps its own link.
 
 **iCloud**
 

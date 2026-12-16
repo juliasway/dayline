@@ -110,11 +110,16 @@ export function PlaceSheet({
   );
 }
 
+export interface ConnectedCalendar {
+  id: string;
+  name: string;
+  sourceLabel: string;
+  viaRelay: boolean;
+  updatedAt: number | null;
+}
+
 export function CalendarSheet({
-  connectedName,
-  sourceLabel,
-  viaRelay,
-  updatedAt,
+  calendars,
   zone,
   error,
   busy,
@@ -123,23 +128,20 @@ export function CalendarSheet({
   onRemove,
   onClose,
 }: {
-  connectedName: string;
-  sourceLabel: string;
-  viaRelay: boolean;
-  updatedAt: number | null;
+  calendars: ConnectedCalendar[];
   zone: string;
   error: string | null;
   busy: boolean;
   onSaveLink: (url: string) => Promise<void>;
   onSaveText: (ics: string, label: string) => void;
-  onRemove: () => void;
+  onRemove: (id: string) => void;
   onClose: () => void;
 }) {
   const titleId = useId();
   const [value, setValue] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const connected = Boolean(connectedName || sourceLabel);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const connected = calendars.length > 0;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -183,33 +185,63 @@ export function CalendarSheet({
         onClick={(event) => event.stopPropagation()}
       >
         <div className="sheet-bar">
-          <h2 id={titleId}>Calendar</h2>
+          <h2 id={titleId}>{connected ? "Calendars" : "Calendar"}</h2>
           <button type="button" className="text-button" onClick={onClose}>
             Close
           </button>
         </div>
 
         {connected ? (
-          <div className="connected">
-            <p>
-              <strong>{connectedName || "Calendar connected"}</strong>
-              <span>
-                {sourceLabel}
-                {updatedAt ? ` · updated ${formatUpdated(updatedAt, zone)}` : ""}
-              </span>
-            </p>
-            {viaRelay ? (
-              <p className="relay-note">
-                Loaded through a public helper site, because the calendar site does not share directly with websites.
-              </p>
-            ) : null}
-          </div>
+          <ul className="connected-list" aria-label="Connected calendars">
+            {calendars.map((item) => (
+              <li key={item.id} className="connected">
+                <p>
+                  <strong>{item.name || "Calendar connected"}</strong>
+                  <span>
+                    {item.sourceLabel}
+                    {item.updatedAt ? ` · updated ${formatUpdated(item.updatedAt, zone)}` : ""}
+                  </span>
+                </p>
+                {item.viaRelay ? (
+                  <p className="relay-note">
+                    Loaded through a public helper site, because the calendar site does not share directly with websites.
+                  </p>
+                ) : null}
+                {confirmRemove === item.id ? (
+                  <div className="remove-confirm">
+                    <button type="button" className="btn danger" onClick={() => { onRemove(item.id); setConfirmRemove(null); }}>
+                      Yes, remove {item.name || "this calendar"}
+                    </button>
+                    <button type="button" className="text-button" onClick={() => setConfirmRemove(null)}>
+                      Keep it
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-button danger-text"
+                    aria-label={`Remove ${item.name || "this calendar"}`}
+                    onClick={() => setConfirmRemove(item.id)}
+                  >
+                    Remove
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         ) : (
           <p className="sheet-lead">
             A website cannot open the Calendar app on your iPhone. Paste a read-only link once, and Dayline remembers it
             on this phone.
           </p>
         )}
+
+        {connected ? (
+          <p className="sheet-lead">
+            Add another calendar, such as a calendar you share with someone, and its events appear alongside the ones
+            already here.
+          </p>
+        ) : null}
 
         <details className="howto" open={!connected}>
           <summary>How to get an iCloud link</summary>
@@ -221,7 +253,10 @@ export function CalendarSheet({
             <li>Tap Share Link, then Copy.</li>
             <li>Paste the link below.</li>
           </ol>
-          <p>If you do not see Public Calendar, that calendar cannot be shared this way.</p>
+          <p>
+            Each calendar has its own link. If a calendar was shared with you by someone else and you do not see Public
+            Calendar, the person who owns it can turn it on and send you the link.
+          </p>
         </details>
         <details className="howto">
           <summary>Google Calendar</summary>
@@ -240,7 +275,7 @@ export function CalendarSheet({
         </p>
 
         <label className="field">
-          <span>Calendar link</span>
+          <span>{connected ? "Add a calendar link" : "Calendar link"}</span>
           <input
             value={value}
             onChange={(event) => setValue(event.target.value)}
@@ -253,11 +288,11 @@ export function CalendarSheet({
         </label>
         {localError || error ? <p className="form-error">{localError || error}</p> : null}
         <button type="button" className="btn" onClick={() => void save()} disabled={busy || !value.trim()}>
-          {busy ? "Loading calendar…" : connected ? "Replace calendar" : "Save calendar"}
+          {busy ? "Loading calendar…" : connected ? "Add calendar" : "Save calendar"}
         </button>
 
         <label className="btn secondary file-btn">
-          Choose a calendar file
+          {connected ? "Add a calendar file" : "Choose a calendar file"}
           <input
             type="file"
             accept=".ics,text/calendar,text/plain"
@@ -276,18 +311,6 @@ export function CalendarSheet({
             }}
           />
         </label>
-
-        {connected ? (
-          confirmRemove ? (
-            <button type="button" className="btn danger" onClick={onRemove}>
-              Yes, remove the calendar
-            </button>
-          ) : (
-            <button type="button" className="text-button danger-text" onClick={() => setConfirmRemove(true)}>
-              Remove calendar
-            </button>
-          )
-        ) : null}
       </div>
     </div>
   );

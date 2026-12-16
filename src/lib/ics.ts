@@ -9,9 +9,25 @@ import {
   compareYmd,
   daysBetweenYmd,
   daysInMonth,
-  isValidZone,
+
   weekdayOf,
 } from "./time";
+import {
+  type CustomZones,
+  FLOATING_REF,
+  UTC_REF,
+  type ZoneRef,
+  civilInRef,
+  parseCustomZones,
+  resolveTzid,
+  zonedCivilToUtc,
+} from "./tzresolve";
+
+interface RawWhen {
+  civil: Civil;
+  dateOnly: boolean;
+  ref: ZoneRef;
+}
 
 interface ByDay {
   ord: number | null;
@@ -22,7 +38,7 @@ interface Rule {
   freq: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
   interval: number;
   count?: number;
-  until?: Date;
+  until?: RawWhen;
   byDay: ByDay[];
   byMonthDay: number[];
   byMonth: number[];
@@ -31,7 +47,7 @@ interface Rule {
 }
 
 interface Exdates {
-  instants: Set<string>;
+  instants: RawWhen[];
   dates: Set<string>;
 }
 
@@ -43,11 +59,12 @@ interface RawEvent {
   allDay: boolean;
   point: boolean;
   start: Civil;
-  zone: string | null;
-  utc: boolean;
+  ref: ZoneRef;
+  endCivil: Civil | null;
+  endRef: ZoneRef | null;
   rule: Rule | null;
   exdates: Exdates;
-  recurrenceId: string | null;
+  recurrence: RawWhen | null;
   cancelled: boolean;
   durationMinutes: number;
 }
@@ -142,7 +159,7 @@ function parseByDay(value: string): ByDay[] {
   return out;
 }
 
-function parseRule(value: string, zone: string, utc: boolean): Rule | null {
+function parseRule(value: string, ref: ZoneRef, custom: CustomZones): Rule | null {
   const parts = value.split(";").map((part) => part.trim()).filter(Boolean);
   const bag: Record<string, string> = {};
   for (const part of parts) {
@@ -153,7 +170,7 @@ function parseRule(value: string, zone: string, utc: boolean): Rule | null {
   const freq = bag.FREQ?.toUpperCase();
   if (freq !== "DAILY" && freq !== "WEEKLY" && freq !== "MONTHLY" && freq !== "YEARLY") return null;
   const interval = Math.min(500, Math.max(1, Number(bag.INTERVAL || 1) || 1));
-  let until: Date | undefined;
+  let until: RawWhen | undefined;
   if (bag.UNTIL) {
     const parsed = parseCivilValue(bag.UNTIL);
     if (parsed) {
@@ -162,10 +179,12 @@ function parseRule(value: string, zone: string, utc: boolean): Rule | null {
         parsed.civil.min = 59;
         parsed.civil.s = 59;
       }
-      const untilZone = parsed.utc || utc ? "UTC" : zone;
-      until = civilToUtc(parsed.civil, untilZone);
+      // UNTIL is UTC when DTSTART is UTC; otherwise it is in DTSTART's zone (or floating).
+      const untilRef: ZoneRef = parsed.utc || ref.kind === "utc" ? UTC_REF : ref;
+      until = { civil: parsed.civil, dateOnly: parsed.dateOnly, ref: untilRef };
     }
   }
+  void custom;
   const count = bag.COUNT ? Math.min(5000, Math.max(1, Number(bag.COUNT) || 1)) : undefined;
   const wkst = bag.WKST && WEEKDAYS[bag.WKST.toUpperCase()] != null ? WEEKDAYS[bag.WKST.toUpperCase()] : 1;
   return {
@@ -196,17 +215,22 @@ function dateKeyOf(civil: Civil): string {
 }
 
 function emptyExdates(): Exdates {
-  return { instants: new Set(), dates: new Set() };
+  return { instants: [], dates: new Set() };
 }
 
-function zoneFor(params: Record<string, string>, fallback: string | null, utc: boolean): string {
-  if (utc) return "UTC";
+function refFor(
+  params: Record<string, string>,
+  valueUtc: boolean,
+  fallback: ZoneRef,
+  custom: CustomZones,
+): ZoneRef {
+  if (valueUtc) return UTC_REF;
   const tzid = params.TZID;
-  if (tzid && isValidZone(tzid)) return tzid;
-  return fallback && isValidZone(fallback) ? fallback : "UTC";
+  if (tzid) return resolveTzid(tzid, custom);
+  return fallback;
 }
 
-function parseVevent(lines: string[]): RawEvent | null {
+function parseVevent(lines: string[], custom: CustomZones): RawEvent | null {
   const props = lines.map(splitProperty).filter((item): item is NonNullable<typeof item> => item != null);
   const first = (name: string) => props.find((prop) => prop.name === name);
   const startProp = first("DTSTART");
@@ -220,8 +244,10 @@ function parseVevent(lines: string[]): RawEvent | null {
   const status = (first("STATUS")?.value ?? "").trim().toUpperCase();
   const uid = (first("UID")?.value ?? `${summary}-${startProp.value}`).trim();
   const allDay = startParsed.dateOnly || startProp.params.VALUE?.toUpperCase() === "DATE";
-  const utc = startParsed.utc;
-  const zone = allDay ? null : zoneFor(startProp.params, null, utc);
+  const ref: ZoneRef = allDay ? FLOATING_REF : refFor(startProp.params, startParsed.utc, FLOATING_REF, custom);
+
+  let endCivil: Civil | null = null;
+  let endRef: ZoneRef | null = null;
 
   let durationMinutes = allDay ? 1440 : 0;
   const endProp = first("DTEND");
@@ -229,6 +255,10 @@ function parseVevent(lines: string[]): RawEvent | null {
   if (endProp) {
     const endParsed = parseCivilValue(endProp.value.trim());
     if (endParsed) {
+      if (!allDay && !endParsed.dateOnly) {
+        endCivil = endParsed.civil;
+        endRef = refFor(endProp.params, endParsed.utc, ref, custom);
+      }
       durationMinutes = allDay
         ? Math.max(1440, daysBetweenYmd(startParsed.civil, endParsed.civil) * 1440)
         : civilMinutesBetween(startParsed.civil, endParsed.civil);
@@ -244,30 +274,31 @@ function parseVevent(lines: string[]): RawEvent | null {
   if (point) durationMinutes = 0;
 
   const ruleProp = first("RRULE");
-  const rule = ruleProp ? parseRule(ruleProp.value, zone ?? "UTC", utc) : null;
+  const rule = ruleProp ? parseRule(ruleProp.value, ref, custom) : null;
 
   const exdates = emptyExdates();
   for (const prop of props) {
     if (prop.name !== "EXDATE") continue;
-    const exZone = zoneFor(prop.params, zone, false);
+    const exRef = refFor(prop.params, false, ref, custom);
     for (const piece of prop.value.split(",")) {
       const parsed = parseCivilValue(piece.trim());
       if (!parsed) continue;
       if (parsed.dateOnly) exdates.dates.add(dateKeyOf(parsed.civil));
-      else exdates.instants.add(minuteKey(civilToUtc(parsed.civil, parsed.utc ? "UTC" : exZone)));
+      else exdates.instants.push({ civil: parsed.civil, dateOnly: false, ref: parsed.utc ? UTC_REF : exRef });
     }
   }
 
-  let recurrenceId: string | null = null;
+  let recurrence: RawWhen | null = null;
   const recProp = first("RECURRENCE-ID");
   if (recProp) {
     const parsed = parseCivilValue(recProp.value.trim());
     if (parsed) {
-      if (parsed.dateOnly || allDay) recurrenceId = `date:${dateKeyOf(parsed.civil)}`;
-      else {
-        const recZone = zoneFor(recProp.params, zone, parsed.utc);
-        recurrenceId = minuteKey(civilToUtc(parsed.civil, parsed.utc ? "UTC" : recZone));
-      }
+      const recRef = refFor(recProp.params, parsed.utc, ref, custom);
+      recurrence = {
+        civil: parsed.civil,
+        dateOnly: parsed.dateOnly || allDay,
+        ref: recRef,
+      };
     }
   }
 
@@ -279,17 +310,18 @@ function parseVevent(lines: string[]): RawEvent | null {
     allDay,
     point,
     start: startParsed.civil,
-    zone,
-    utc,
+    ref,
+    endCivil,
+    endRef,
     rule,
     exdates,
-    recurrenceId,
+    recurrence,
     cancelled: status === "CANCELLED",
     durationMinutes,
   };
 }
 
-function parseCalendar(ics: string): { name: string; events: RawEvent[] } {
+function parseCalendar(ics: string, custom: CustomZones): { name: string; events: RawEvent[] } {
   const unfolded = unfoldIcs(ics);
   const lines = unfolded.split("\n");
   const stack: { name: string; lines: string[] }[] = [{ name: "ROOT", lines: [] }];
@@ -306,7 +338,7 @@ function parseCalendar(ics: string): { name: string; events: RawEvent[] } {
       const frame = stack.pop();
       if (!frame) continue;
       if (frame.name === "VEVENT") {
-        const event = parseVevent(frame.lines);
+        const event = parseVevent(frame.lines, custom);
         if (event) events.push(event);
       }
       if (frame.name === "VCALENDAR") {
@@ -517,29 +549,69 @@ function civilFromInstant(date: Date, timeZone: string): Civil {
   };
 }
 
-function occurrenceInstant(civil: Civil, zone: string): Date {
-  return civilToUtc({ ...civil, s: 0 }, zone);
+interface Ctx {
+  defaultZone: string;
+  custom: CustomZones;
 }
 
-function excluded(instant: Date, localDate: string, exdates: Exdates): boolean {
-  return exdates.instants.has(minuteKey(instant)) || exdates.dates.has(localDate);
+function toInstant(civil: Civil, ref: ZoneRef, ctx: Ctx): Date {
+  return zonedCivilToUtc({ ...civil, s: civil.s }, ref, ctx.defaultZone, ctx.custom);
 }
 
-function occurrenceId(event: RawEvent, instant: Date, localDate: string): string {
-  return event.allDay ? `${event.uid}|date:${localDate}` : `${event.uid}|${minuteKey(instant)}`;
+/** A zone name good enough for coarse window jumps while expanding a rule. */
+function iterationZone(event: RawEvent, ctx: Ctx): string {
+  if (event.allDay) return ctx.defaultZone;
+  if (event.ref.kind === "utc") return "UTC";
+  if (event.ref.kind === "zone") return event.ref.zone;
+  return ctx.defaultZone;
 }
 
-function materialize(
-  event: RawEvent,
-  civil: Civil,
-  zone: string,
-  defaultZone: string,
-): CalendarEvent {
-  const useZone = event.allDay ? defaultZone : zone;
-  const startCivil = event.allDay ? { ...civil, h: 0, min: 0, s: 0 } : civil;
-  const start = civilToUtc(startCivil, useZone);
-  const endCivil = addMinutesCivil(startCivil, Math.max(event.durationMinutes, event.point ? 1 : 0));
-  const end = event.point ? new Date(start.getTime() + 60_000) : civilToUtc(endCivil, useZone);
+function sameRef(a: ZoneRef | null, b: ZoneRef): boolean {
+  if (!a) return false;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "zone" && b.kind === "zone") return a.zone === b.zone;
+  if (a.kind === "custom" && b.kind === "custom") return a.id === b.id;
+  return true;
+}
+
+function excluded(instant: Date, eventDate: string, localDate: string, exdates: Exdates, ctx: Ctx): boolean {
+  if (exdates.dates.has(eventDate) || exdates.dates.has(localDate)) return true;
+  const key = minuteKey(instant);
+  return exdates.instants.some((ex) => minuteKey(toInstant(ex.civil, ex.ref, ctx)) === key);
+}
+
+function occurrenceId(event: RawEvent, instant: Date, eventDate: string): string {
+  return event.allDay ? `${event.uid}|date:${eventDate}` : `${event.uid}|${minuteKey(instant)}`;
+}
+
+function recurrenceKey(event: RawEvent, ctx: Ctx): string | null {
+  const rec = event.recurrence;
+  if (!rec) return null;
+  if (rec.dateOnly) return `${event.uid}|date:${dateKeyOf(rec.civil)}`;
+  return `${event.uid}|${minuteKey(toInstant(rec.civil, rec.ref, ctx))}`;
+}
+
+function materialize(event: RawEvent, civil: Civil, ctx: Ctx): CalendarEvent {
+  let start: Date;
+  let end: Date;
+  if (event.allDay) {
+    const startCivil = { ...civil, h: 0, min: 0, s: 0 };
+    start = civilToUtc(startCivil, ctx.defaultZone);
+    end = civilToUtc(addMinutesCivil(startCivil, Math.max(event.durationMinutes, 1440)), ctx.defaultZone);
+  } else {
+    start = toInstant(civil, event.ref, ctx);
+    if (event.point) {
+      end = new Date(start.getTime() + 60_000);
+    } else if (event.endCivil && event.endRef && !sameRef(event.endRef, event.ref)) {
+      // DTEND in a different zone than DTSTART: use the real elapsed time.
+      const firstStart = toInstant(event.start, event.ref, ctx);
+      const firstEnd = toInstant(event.endCivil, event.endRef, ctx);
+      const elapsed = firstEnd.getTime() - firstStart.getTime();
+      end = new Date(start.getTime() + (elapsed > 0 ? elapsed : 0));
+    } else {
+      end = toInstant(addMinutesCivil(civil, event.durationMinutes), event.ref, ctx);
+    }
+  }
   return {
     id: `${event.uid}@${start.toISOString()}`,
     uid: event.uid,
@@ -560,19 +632,15 @@ export function eventsBetween(
   rangeEnd: Date,
   defaultZone: string,
 ): { name: string; events: CalendarEvent[] } {
-  const parsed = parseCalendar(ics);
-  const zoneOf = (event: RawEvent) => {
-    if (event.allDay) return defaultZone;
-    if (event.utc) return "UTC";
-    if (event.zone && isValidZone(event.zone)) return event.zone;
-    return defaultZone;
-  };
+  const custom = parseCustomZones(ics);
+  const ctx: Ctx = { defaultZone, custom };
+  const parsed = parseCalendar(ics, custom);
 
   const overrides = new Map<string, RawEvent>();
   const suppressed = new Set<string>();
   for (const event of parsed.events) {
-    if (!event.recurrenceId) continue;
-    const key = `${event.uid}|${event.recurrenceId}`;
+    const key = recurrenceKey(event, ctx);
+    if (!key) continue;
     if (event.cancelled) suppressed.add(key);
     else overrides.set(key, event);
   }
@@ -588,31 +656,34 @@ export function eventsBetween(
   };
 
   for (const event of parsed.events) {
-    if (event.recurrenceId) continue;
-    const zone = zoneOf(event);
+    if (event.recurrence) continue;
+    const zone = iterationZone(event, ctx);
+    const until = event.rule?.until ? toInstant(event.rule.until.civil, event.rule.until.ref, ctx).getTime() : null;
     let count = 0;
     const limit = event.rule?.count ?? Infinity;
     for (const civil of iterateCivils(event, zone, rangeEnd)) {
       if (compareYmd(civil, event.start) < 0) continue;
-      const instant = occurrenceInstant(civil, event.allDay ? defaultZone : zone);
-      if (event.rule?.until && instant.getTime() > event.rule.until.getTime()) break;
+      const instant = event.allDay
+        ? civilToUtc({ ...civil, h: 0, min: 0, s: 0 }, defaultZone)
+        : toInstant(civil, event.ref, ctx);
+      if (until != null && instant.getTime() > until) break;
       count += 1;
       if (count > limit) break;
       if (instant.getTime() > rangeEnd.getTime() + 3 * 86400000) break;
-      const localDate = dateKeyOf(event.allDay ? civil : civilFromInstant(instant, defaultZone));
-      const key = occurrenceId(event, instant, event.allDay ? dateKeyOf(civil) : localDate);
-      if (excluded(instant, event.allDay ? dateKeyOf(civil) : localDate, event.exdates)) continue;
+      const eventDate = dateKeyOf(civil);
+      const localDate = dateKeyOf(event.allDay ? civil : civilInRef(instant, FLOATING_REF, defaultZone, custom));
+      const key = occurrenceId(event, instant, eventDate);
+      if (excluded(instant, eventDate, localDate, event.exdates, ctx)) continue;
       if (suppressed.has(key) || overrides.has(key)) continue;
       if (event.cancelled) continue;
-      push(materialize(event, civil, zone, defaultZone));
+      push(materialize(event, civil, ctx));
       if (produced.length > 2000) break;
     }
   }
 
   for (const event of overrides.values()) {
     if (event.cancelled) continue;
-    const zone = zoneOf(event);
-    push(materialize(event, event.start, zone, defaultZone));
+    push(materialize(event, event.start, ctx));
   }
 
   produced.sort((a, b) => a.start.getTime() - b.start.getTime() || a.summary.localeCompare(b.summary));

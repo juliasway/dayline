@@ -11,25 +11,27 @@ import { describeDay } from "./lib/story";
 import { scheduleEvents } from "./lib/view";
 import { handoffIcs, icsForStored, mergeEvents, newEventUid, storedToEvent, type StoredEvent } from "./lib/eventFile";
 import {
-  clearCalendar,
+  clearAllCalendars,
+  deleteCalendarData,
   dismissInstallHint,
-  loadCalendar as loadSavedCalendar,
+  loadCalendars,
   loadForecast,
   forgetLocalEvent,
-  hydrateCalendarIcs,
+  hydrateCalendarsIcs,
   loadInstallDismissed,
   loadLocalEvents,
   loadPlaceChoice,
   loadRecent,
   loadTextSize,
-  saveCalendar,
+  newCalendarId,
+  saveCalendars,
   saveCurrentPlace,
   saveForecast,
   rememberLocalEvent,
   savePinnedPlace,
   saveTextSize,
   shouldRefreshCalendar,
-  type SavedCalendar,
+  type SavedCalendarEntry,
   type TextSize,
 } from "./lib/storage";
 import {
@@ -70,7 +72,13 @@ export function App() {
   const [forecast, setForecast] = useState(() => loadForecast(initialPlace.place.id));
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
-  const [calendar, setCalendar] = useState<SavedCalendar | null>(loadSavedCalendar);
+  const [calendars, setCalendarsState] = useState<SavedCalendarEntry[]>(loadCalendars);
+  const calendarsRef = useRef<SavedCalendarEntry[]>(calendars);
+  const setCalendars = (next: SavedCalendarEntry[]) => {
+    calendarsRef.current = next;
+    setCalendarsState(next);
+  };
+  const calendar = calendars.length ? calendars[0] : null;
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [sheet, setSheet] = useState<"place" | "calendar" | null>(null);
@@ -184,52 +192,74 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    hydrateCalendarIcs().then((ics) => {
-      if (cancelled || !ics) return;
-      setCalendar((current) => {
-        if (!current || current.ics.includes("BEGIN:VCALENDAR")) return current;
-        return { ...current, ics };
+    const snapshot = calendarsRef.current;
+    hydrateCalendarsIcs(snapshot).then((found) => {
+      if (cancelled || !found.size) return;
+      const next = calendarsRef.current.map((entry) => {
+        const ics = found.get(entry.id);
+        if (!ics || entry.ics.includes("BEGIN:VCALENDAR")) return entry;
+        return { ...entry, ics };
       });
+      setCalendars(next);
     });
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const linkedKey = calendars
+    .filter((entry) => shouldRefreshCalendar(entry) && entry.url)
+    .map((entry) => `${entry.id}=${entry.url}`)
+    .join("|");
+
   useEffect(() => {
-    if (!calendar || !shouldRefreshCalendar(calendar) || !calendar.url) return;
-    const url = calendar.url;
+    const linked = calendarsRef.current.filter((entry) => shouldRefreshCalendar(entry) && entry.url);
+    if (!linked.length) return;
     let cancelled = false;
     setCalendarLoading(true);
-    fetchCalendarFeed(url)
-      .then((loaded) => {
-        if (cancelled) return;
-        let name = loaded.sourceLabel;
+    const failures: string[] = [];
+    Promise.all(
+      linked.map(async (entry) => {
         try {
-          name = readName(loaded.text, zone) || loaded.sourceLabel;
-        } catch {
-          name = loaded.sourceLabel;
+          const loaded = await fetchCalendarFeed(entry.url!);
+          let name = entry.name || loaded.sourceLabel;
+          try {
+            name = readName(loaded.text, zone) || name;
+          } catch {
+            /* Keep the saved name. */
+          }
+          return {
+            id: entry.id,
+            patch: {
+              ics: loaded.text,
+              name,
+              sourceLabel: loaded.sourceLabel,
+              viaRelay: loaded.viaRelay,
+              fetchedAt: Date.now(),
+            } as Partial<SavedCalendarEntry>,
+          };
+        } catch (error: unknown) {
+          failures.push(
+            `${entry.name || entry.sourceLabel || "A calendar"}: ${
+              error instanceof Error ? error.message : "could not refresh. Showing the copy saved on this phone."
+            }`,
+          );
+          return null;
         }
-        const next: SavedCalendar = {
-          url,
-          pasted: false,
-          ics: loaded.text,
-          name,
-          sourceLabel: loaded.sourceLabel,
-          viaRelay: loaded.viaRelay,
-          fetchedAt: Date.now(),
-        };
-        setCalendar(next);
-        saveCalendar(next);
-        setCalendarError(null);
-      })
-      .catch((error: unknown) => {
+      }),
+    )
+      .then((results) => {
         if (cancelled) return;
-        setCalendarError(
-          error instanceof Error
-            ? error.message
-            : "Could not refresh the calendar. Showing the copy saved on this phone.",
-        );
+        const patches = new Map(results.filter((item) => item != null).map((item) => [item!.id, item!.patch]));
+        if (patches.size) {
+          const next = calendarsRef.current.map((entry) =>
+            patches.has(entry.id) ? { ...entry, ...patches.get(entry.id) } : entry,
+          );
+          setCalendars(next);
+          saveCalendars(next);
+        }
+        setCalendarError(failures.length ? failures.join(" ") : null);
       })
       .finally(() => {
         if (!cancelled) setCalendarLoading(false);
@@ -237,26 +267,36 @@ export function App() {
     return () => {
       cancelled = true;
     };
-    // Refresh when the saved link changes, not on every calendar rewrite.
+    // Refresh when the saved links change, not on every calendar rewrite.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendar?.url, refreshTick, zone]);
+  }, [linkedKey, refreshTick, zone]);
 
   const parsed = useMemo(() => {
-    if (!calendar) return null;
-    try {
-      return {
-        ...eventsBetween(
-          calendar.ics,
-          dayStart(weekStart, zone),
-          dayStart(addISODays(weekStart, 7), zone),
-          zone,
-        ),
-        error: false as const,
-      };
-    } catch {
-      return { name: calendar.name, events: [] as CalendarEvent[], error: true as const };
+    if (!calendars.length) return null;
+    const from = dayStart(weekStart, zone);
+    const to = dayStart(addISODays(weekStart, 7), zone);
+    const events: CalendarEvent[] = [];
+    const seen = new Set<string>();
+    let failures = 0;
+    let tried = 0;
+    for (const entry of calendars) {
+      if (!entry.ics.includes("BEGIN:VCALENDAR")) continue;
+      tried += 1;
+      try {
+        for (const event of eventsBetween(entry.ics, from, to, zone).events) {
+          // The same event can appear on two calendars (for example an invite copied to a shared calendar).
+          const dup = `${event.summary.trim().toLowerCase()}|${event.start.getTime()}|${event.end.getTime()}|${event.allDay}`;
+          if (seen.has(dup)) continue;
+          seen.add(dup);
+          events.push({ ...event, id: `${entry.id}:${event.id}` });
+        }
+      } catch {
+        failures += 1;
+      }
     }
-  }, [calendar, weekStart, zone]);
+    events.sort((a, b) => a.start.getTime() - b.start.getTime() || a.summary.localeCompare(b.summary));
+    return { name: calendars[0].name, events, error: tried > 0 && failures === tried };
+  }, [calendars, weekStart, zone]);
 
   const eventsFor = (iso: string): CalendarEvent[] => {
     const start = dayStart(iso, zone);
@@ -375,7 +415,17 @@ export function App() {
     setSheet(null);
   }
 
+  function addEntry(entry: SavedCalendarEntry) {
+    const next = [...calendarsRef.current, entry];
+    setCalendars(next);
+    saveCalendars(next);
+    setCalendarError(null);
+  }
+
   async function saveLink(url: string) {
+    if (calendarsRef.current.some((entry) => entry.url === url)) {
+      throw new Error("That calendar is already added.");
+    }
     const loaded = await fetchCalendarFeed(url);
     let name = loaded.sourceLabel;
     try {
@@ -383,7 +433,8 @@ export function App() {
     } catch {
       throw new Error("That calendar could not be read.");
     }
-    const next: SavedCalendar = {
+    addEntry({
+      id: calendarsRef.current.length ? newCalendarId() : "primary",
       url,
       pasted: false,
       ics: loaded.text,
@@ -391,11 +442,7 @@ export function App() {
       sourceLabel: loaded.sourceLabel,
       viaRelay: loaded.viaRelay,
       fetchedAt: Date.now(),
-    };
-    setCalendar(next);
-    saveCalendar(next);
-    setCalendarError(null);
-    setSheet(null);
+    });
   }
 
   function saveText(ics: string, label: string) {
@@ -405,7 +452,8 @@ export function App() {
     } catch {
       throw new Error("That calendar could not be read.");
     }
-    const next: SavedCalendar = {
+    addEntry({
+      id: calendarsRef.current.length ? newCalendarId() : "primary",
       url: null,
       pasted: true,
       ics,
@@ -413,11 +461,16 @@ export function App() {
       sourceLabel: label,
       viaRelay: false,
       fetchedAt: Date.now(),
-    };
-    setCalendar(next);
-    saveCalendar(next);
+    });
+  }
+
+  function removeOne(id: string) {
+    const next = calendarsRef.current.filter((entry) => entry.id !== id);
+    setCalendars(next);
+    if (next.length) saveCalendars(next);
+    else void clearAllCalendars([id]);
+    void deleteCalendarData(id);
     setCalendarError(null);
-    setSheet(null);
   }
 
   const heading = view === "day" ? formatShortDate(day) : formatWeekTitle(weekStart);
@@ -644,21 +697,19 @@ export function App() {
       ) : null}
       {sheet === "calendar" ? (
         <CalendarSheet
-          connectedName={calendar?.name ?? ""}
-          sourceLabel={calendar?.sourceLabel ?? ""}
-          viaRelay={calendar?.viaRelay ?? false}
-          updatedAt={calendar?.fetchedAt ?? null}
+          calendars={calendars.map((entry) => ({
+            id: entry.id,
+            name: entry.name,
+            sourceLabel: entry.sourceLabel,
+            viaRelay: entry.viaRelay,
+            updatedAt: entry.fetchedAt || null,
+          }))}
           zone={zone}
           error={calendarError}
           busy={calendarLoading}
           onSaveLink={saveLink}
           onSaveText={saveText}
-          onRemove={() => {
-            clearCalendar();
-            setCalendar(null);
-            setCalendarError(null);
-            setSheet(null);
-          }}
+          onRemove={removeOne}
           onClose={() => setSheet(null)}
         />
       ) : null}
