@@ -132,3 +132,54 @@ export function requestCoordinates(geo: Geolocation | undefined, timeoutMs = 800
     }
   });
 }
+
+/* ---------- Asking for location as rarely as possible ---------- */
+
+export const LOCATION_STALE_MS = 6 * 60 * 60 * 1000;
+
+export type PermissionAnswer = "granted" | "denied" | "prompt" | "unknown";
+
+export interface LaunchLocationState {
+  /** "pinned" when she picked a city by hand. */
+  mode: PlaceMode;
+  /** A real location from the phone was saved earlier. */
+  hasSavedFix: boolean;
+  /** When that location was saved (ms), if known. */
+  savedAt: number | null;
+  /** Dayline already asked the phone for its location at some earlier launch or tap. */
+  askedBefore: boolean;
+  permission: PermissionAnswer;
+  now: number;
+}
+
+export type LaunchLocationAction = "use-saved" | "ask-first-run" | "quiet-refresh";
+
+/**
+ * Decide whether opening the app may call geolocation.
+ * - Pinned city: never.
+ * - Nothing saved and never asked: ask once (the first run).
+ * - Saved location: only refresh quietly when the browser says permission is already granted
+ *   (so no prompt can appear) and the saved location is more than 6 hours old.
+ * - Anything else: keep the saved location, no request.
+ */
+export function decideLaunchLocation(state: LaunchLocationState): LaunchLocationAction {
+  if (state.mode === "pinned") return "use-saved";
+  if (!state.hasSavedFix && !state.askedBefore) return "ask-first-run";
+  if (!state.hasSavedFix) return "use-saved";
+  if (state.permission !== "granted") return "use-saved";
+  const age = state.savedAt == null ? Infinity : state.now - state.savedAt;
+  return age > LOCATION_STALE_MS ? "quiet-refresh" : "use-saved";
+}
+
+export async function readGeolocationPermission(
+  permissions: Pick<Permissions, "query"> | undefined = typeof navigator === "undefined" ? undefined : navigator.permissions,
+): Promise<PermissionAnswer> {
+  if (!permissions || typeof permissions.query !== "function") return "unknown";
+  try {
+    const status = await permissions.query({ name: "geolocation" as PermissionName });
+    const value = status?.state;
+    return value === "granted" || value === "denied" || value === "prompt" ? value : "unknown";
+  } catch {
+    return "unknown";
+  }
+}

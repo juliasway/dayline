@@ -74,11 +74,11 @@ export function PlaceSheet({
             Close
           </button>
         </div>
-        <p className="sheet-lead">Temperatures are in °F. Rain is in inches. The forecast follows the place you pick.</p>
+        <p className="sheet-lead">Temperatures are in °F. Rain is in inches. The forecast follows the place you pick. Dayline remembers your location, so it only asks your phone when you tap Update location.</p>
         <ul className="choice-list">
           <li>
             <button type="button" onClick={onUseCurrent} aria-current={usingCurrent ? "true" : undefined}>
-              <strong>Use current location</strong>
+              <strong>Update location</strong>
               {usingCurrent ? <span>On</span> : null}
             </button>
           </li>

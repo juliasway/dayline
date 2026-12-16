@@ -641,3 +641,54 @@ export async function clearAllCalendars(
   await clearCalendarStore(deps);
   for (const id of ids) await deleteCalendarData(id, deps);
 }
+
+/* ---------- Saved phone location ---------- */
+
+const locationFixKey = "dayline.locationFix";
+const locationAskedKey = "dayline.locationAsked";
+
+export interface SavedFix {
+  place: Place;
+  savedAt: number;
+}
+
+/** The last good location from the phone, with the time it was saved. */
+export function loadLocationFix(): SavedFix | null {
+  const raw = readJson<{ place?: unknown; savedAt?: unknown }>(locationFixKey);
+  if (raw && typeof raw.savedAt === "number") {
+    const place = asPlace(raw.place);
+    if (place) return { place, savedAt: raw.savedAt };
+  }
+  // Older versions kept the phone's location only as the current place, without a time.
+  try {
+    if (localStorage.getItem(placeModeKey) === "pinned") return null;
+    const legacy = asPlace(readJson(placeKey));
+    if (legacy && legacy.id !== DEFAULT_PLACE.id) return { place: legacy, savedAt: 0 };
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+export function saveLocationFix(place: Place, savedAt = Date.now()): void {
+  writeJson(locationFixKey, { place, savedAt });
+  markLocationAsked();
+}
+
+export function locationAskedBefore(): boolean {
+  try {
+    if (localStorage.getItem(locationAskedKey) === "1") return true;
+    // Anyone who used an older version has already been asked at least once.
+    return localStorage.getItem(placeModeKey) != null || localStorage.getItem(placeKey) != null;
+  } catch {
+    return false;
+  }
+}
+
+export function markLocationAsked(): void {
+  try {
+    localStorage.setItem(locationAskedKey, "1");
+  } catch {
+    /* ignore */
+  }
+}

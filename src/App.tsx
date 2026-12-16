@@ -21,6 +21,10 @@ import {
   loadInstallDismissed,
   loadLocalEvents,
   loadPlaceChoice,
+  loadLocationFix,
+  locationAskedBefore,
+  markLocationAsked,
+  saveLocationFix,
   loadRecent,
   loadTextSize,
   newCalendarId,
@@ -48,7 +52,7 @@ import {
 } from "./lib/time";
 import { DEFAULT_PLACE, placeLabel, type CalendarEvent, type Place } from "./lib/types";
 import { dayHigh, dayIsRainy, fetchForecast, hoursOn } from "./lib/weather";
-import { requestCoordinates, reverseGeocode } from "./lib/location";
+import { decideLaunchLocation, readGeolocationPermission, requestCoordinates, reverseGeocode } from "./lib/location";
 
 const SIZES: TextSize[] = ["small", "medium", "large"];
 const SIZE_LABEL: Record<TextSize, string> = { small: "Small", medium: "Medium", large: "Large" };
@@ -59,7 +63,12 @@ function readName(ics: string, zone: string): string {
 }
 
 export function App() {
-  const initialPlace = loadPlaceChoice();
+  const initialPlace = (() => {
+    const choice = loadPlaceChoice();
+    if (choice.mode !== "current") return choice;
+    const fix = loadLocationFix();
+    return fix ? { mode: choice.mode, place: fix.place } : choice;
+  })();
   const [place, setPlace] = useState<Place>(initialPlace.place);
   const [placeMode, setPlaceMode] = useState(initialPlace.mode);
   const [locationNote, setLocationNote] = useState<string | null>(null);
@@ -100,34 +109,71 @@ export function App() {
     saveTextSize(textSize);
   }, [textSize]);
 
-  useEffect(() => {
-    if (placeMode !== "current") return;
-    let cancelled = false;
+  const locateRequest = useRef(0);
+
+  async function locateNow(manual: boolean) {
+    const request = ++locateRequest.current;
     const zoneBefore = place.timezone;
     const dayBefore = todayISO(zoneBefore);
-    (async () => {
-      const coords = await requestCoordinates(typeof navigator === "undefined" ? undefined : navigator.geolocation);
-      if (cancelled) return;
-      if (!coords) {
+    markLocationAsked();
+    const coords = await requestCoordinates(typeof navigator === "undefined" ? undefined : navigator.geolocation);
+    if (request !== locateRequest.current) return;
+    if (!coords) {
+      const fix = loadLocationFix();
+      if (fix) {
+        setPlace(fix.place);
+        setLocationNote(
+          manual ? "This phone did not share its location. Still showing " + fix.place.name + "." : null,
+        );
+      } else {
         setPlace(DEFAULT_PLACE);
         setDay((current) => (current === dayBefore ? todayISO(DEFAULT_PLACE.timezone) : current));
         saveCurrentPlace(DEFAULT_PLACE);
         setLocationNote("Showing The Villages because this phone did not share its location.");
-        return;
       }
-      const named = await reverseGeocode(coords.latitude, coords.longitude);
+      return;
+    }
+    const named = await reverseGeocode(coords.latitude, coords.longitude);
+    if (request !== locateRequest.current) return;
+    setPlace(named);
+    setDay((current) => (current === dayBefore ? todayISO(named.timezone) : current));
+    saveCurrentPlace(named);
+    saveLocationFix(named);
+    setLocationNote(null);
+  }
+
+  // On open: use the saved location right away, and only ask the phone in the cases
+  // decideLaunchLocation allows, so she is not prompted every time.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const fix = loadLocationFix();
+      const permission = await readGeolocationPermission();
       if (cancelled) return;
-      setPlace(named);
-      setDay((current) => (current === dayBefore ? todayISO(named.timezone) : current));
-      saveCurrentPlace(named);
-      setLocationNote(null);
+      const action = decideLaunchLocation({
+        mode: placeMode,
+        hasSavedFix: Boolean(fix),
+        savedAt: fix ? fix.savedAt : null,
+        askedBefore: locationAskedBefore(),
+        permission,
+        now: Date.now(),
+      });
+      if (action === "use-saved") return;
+      await locateNow(false);
     })();
     return () => {
       cancelled = true;
     };
-    // Refresh only when she asks to follow the phone, not when the resolved place changes.
+    // Only when the app opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placeMode, locateTick]);
+  }, []);
+
+  useEffect(() => {
+    if (locateTick === 0 || placeMode !== "current") return;
+    void locateNow(true);
+    // Runs only when she taps Update location.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locateTick]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30000);
@@ -398,6 +444,7 @@ export function App() {
   const openEvent = selectedEvent();
 
   function choosePlace(next: Place) {
+    locateRequest.current += 1;
     savePinnedPlace(next);
     setPlaceMode("pinned");
     setPlace(next);
